@@ -5,7 +5,12 @@ import pandacss from "@pandacss/vite";
 import Icons from "unplugin-icons/vite";
 import solidV2 from "eslint-plugin-solid/configs/v2";
 
-// Layers import downwards only: app -> features -> shared.
+// Layers import downwards only: app -> features -> entities -> shared.
+// Only `@/` imports are checked; a relative path that climbs out of a slice
+// or an entity isn't caught.
+const APP = ["@/app", "@/app/**"];
+const FEATURES = ["@/features", "@/features/**"];
+const ENTITY_INTERNALS = "@/entities/*/**"; // anything past an entity's index
 type Restriction = ["error", { patterns: { group: string[]; message: string }[] }];
 const layer = (group: string[], message: string): Restriction => [
   "error",
@@ -59,8 +64,17 @@ export default defineConfig(({ command }) => ({
         files: ["src/shared/**"],
         rules: {
           "no-restricted-imports": layer(
-            ["@/app", "@/app/**", "@/features", "@/features/**"],
-            "shared/ is the bottom layer: it must not import from app/ or features/.",
+            [...APP, ...FEATURES, "@/entities", "@/entities/**"],
+            "shared/ is the bottom layer: it must not import from app/, features/ or entities/.",
+          ),
+        },
+      },
+      {
+        files: ["src/entities/**"],
+        rules: {
+          "no-restricted-imports": layer(
+            [...APP, ...FEATURES, ENTITY_INTERNALS],
+            "An entity imports only shared/ and other entities' public index (@/entities/<name>). Inside an entity, use relative imports.",
           ),
         },
       },
@@ -68,8 +82,8 @@ export default defineConfig(({ command }) => ({
         files: ["src/features/**"],
         rules: {
           "no-restricted-imports": layer(
-            ["@/app", "@/app/**", "@/features", "@/features/**"],
-            "A slice must not import app/ or another slice. Inside a slice, use relative imports.",
+            [...APP, ...FEATURES, ENTITY_INTERNALS],
+            "A slice must not import app/ or another slice, and imports an entity through its index (@/entities/<name>). Inside a slice, use relative imports.",
           ),
         },
       },
@@ -77,8 +91,8 @@ export default defineConfig(({ command }) => ({
         files: ["src/app/**", "src/App.tsx"],
         rules: {
           "no-restricted-imports": layer(
-            ["@/features/*/**"],
-            "Import a slice through its public index (@/features/<slice>), not its internals.",
+            ["@/features/*/**", ENTITY_INTERNALS],
+            "Import a slice or an entity through its public index (@/features/<slice>, @/entities/<name>), not its internals.",
           ),
         },
       },
