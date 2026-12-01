@@ -1,4 +1,5 @@
 import { defineConfig, lazyPlugins } from "vite-plus";
+import { playwright } from "vite-plus/test/browser-playwright";
 import solid from "@solidjs/vite-plugin";
 import pandacss from "@pandacss/vite";
 import Icons from "unplugin-icons/vite";
@@ -26,6 +27,24 @@ export default defineConfig(({ command }) => ({
     "*": "vp check --fix",
   },
   fmt: {},
+  // Component tests run in a real browser (Chromium via Playwright).
+  // Once per machine: vp exec playwright install chromium
+  test: {
+    include: ["src/**/*.test.{ts,tsx}"],
+    // Vitest skips CSS by default; the shell's behaviour depends on it
+    // (Panda appends its styles to App.css through the @layer declaration)
+    css: true,
+    browser: {
+      enabled: true,
+      headless: true,
+      // PLAYWRIGHT_CHROMIUM_PATH: use an existing Chrome/Chromium instead of
+      // Playwright's download (e.g. a CI image that already has one)
+      provider: playwright({
+        launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH },
+      }),
+      instances: [{ browser: "chromium" }],
+    },
+  },
   // vp lint reads only this block; a separate oxlint.config.ts is ignored
   lint: {
     jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }, "eslint-plugin-solid"],

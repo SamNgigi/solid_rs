@@ -32,3 +32,6 @@ Thumbs.db
 
 # Panda
 styled-system
+
+# Vitest (failure screenshots, attachments)
+.vitest
