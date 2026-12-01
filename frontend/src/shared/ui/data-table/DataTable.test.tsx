@@ -1,0 +1,477 @@
+import "@/App.css";
+import { createProjection, createStore, Loading, refresh } from "solid-js";
+import { render } from "@solidjs/web";
+import { afterEach, describe, expect, test } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+import { createFakeBackend } from "@/shared/lib/fake-backend";
+import DataTable from "./DataTable";
+import { locked, type Column, type Editability, type SaveHandler } from "./types";
+
+// ------------------------------------------------------------------ fixture
+
+type Item = {
+  id: string;
+  name: string;
+  qty: number;
+  kind: string;
+  due: string | null;
+  sku: string;
+  archived: boolean;
+};
+
+const SEED: Item[] = [
+  { id: "a", name: "Widget", qty: 3, kind: "tool", due: "2027-01-10", sku: "W-1", archived: false },
+  { id: "b", name: "Gadget", qty: 0, kind: "part", due: null, sku: "G-7", archived: false },
+  { id: "c", name: "Relic", qty: 1, kind: "tool", due: null, sku: "R-0", archived: true },
+];
+const KINDS = [
+  { value: "tool", label: "Tool" },
+  { value: "part", label: "Part" },
+  { value: "kit", label: "Kit" },
+];
+
+const unlessArchived = (r: Item): Editability =>
+  r.archived ? { locked: "Archived rows are read-only" } : true;
+
+const columns: Column<Item>[] = [
+  { key: "name", header: "Name", value: (r) => r.name, editable: unlessArchived },
+  { key: "qty", header: "Qty", value: (r) => r.qty, editor: "number", editable: unlessArchived },
+  {
+    key: "kind",
+    header: "Kind",
+    value: (r) => r.kind,
+    editor: "select",
+    options: () => KINDS,
+    editable: unlessArchived,
+  },
+  { key: "due", header: "Due", value: (r) => r.due, editor: "date", editable: unlessArchived },
+  { key: "sku", header: "SKU", value: (r) => r.sku, editable: locked("Managed by inventory") },
+];
+const COL = { name: 0, qty: 1, kind: 2, due: 3, sku: 4 } as const;
+type Col = keyof typeof COL;
+
+// -------------------------------------------------------------------- mount
+
+let cleanup: (() => Promise<void>) | undefined;
+afterEach(async () => {
+  await cleanup?.();
+  cleanup = undefined;
+});
+
+/**
+ * The table over a plain store. onSave waits on a fake backend, then writes
+ * the store (the slice's source of truth). `saves` records every call.
+ */
+function mount() {
+  const backend = createFakeBackend({ delay: 150 });
+  const saves: [string, string, unknown][] = [];
+  const host = document.createElement("div");
+  host.style.padding = "48px 16px"; // room for the tooltip above the first row
+  document.body.append(host);
+
+  const dispose = render(() => {
+    const [rows, setRows] = createStore<Item[]>(structuredClone(SEED));
+    const onSave: SaveHandler<Item> = async (row, column, value) => {
+      saves.push([row.id, column.key, value]);
+      await backend.request(() => null);
+      setRows((d) => {
+        const target = d.find((r) => r.id === row.id)!;
+        Object.assign(target, { [column.key]: value });
+      });
+    };
+    return (
+      <>
+        <input aria-label="before" />
+        <DataTable
+          label="Items"
+          rows={rows}
+          columns={columns}
+          rowKey={(r) => r.id}
+          rowLabel={(r) => r.name}
+          onSave={onSave}
+        />
+      </>
+    );
+  }, host);
+
+  cleanup = async () => {
+    await page.elementLocator(host.querySelector("input")!).hover();
+    dispose();
+    host.remove();
+  };
+  return { host, backend, saves };
+}
+
+// ---------------------------------------------------------------- locators
+
+const tbody = () => document.querySelector("tbody")!;
+const td = (row: number, col: Col) => tbody().rows[row].cells[COL[col]];
+/**
+ * The cell's button. Re-query after an edit: the editor replaces it. `at()`
+ * wraps it in a locator, which matches by role and name as they are now.
+ */
+const trigger = (row: number, col: Col) => td(row, col).querySelector("button")!;
+const at = (row: number, col: Col) => page.elementLocator(trigger(row, col));
+const text = (row: number, col: Col) =>
+  td(row, col).querySelector("button span")?.textContent ?? "";
+const iconOpacity = (row: number, col: Col) =>
+  getComputedStyle(trigger(row, col).querySelector("svg")!).opacity;
+const editor = (row: number, col: Col) =>
+  td(row, col).querySelector<HTMLInputElement | HTMLSelectElement>("input, select");
+const tooltip = () => document.querySelector<HTMLElement>("[popover]")!;
+const tooltipOpen = () => tooltip().matches(":popover-open");
+const alert = () => page.getByRole("alert");
+/** The alert's text; an empty alert is display: none, so role queries can't see it. */
+const alertText = () => document.querySelector("[role=alert]")!.textContent;
+
+/** Focus as a keyboard user would, so :focus-visible applies. */
+async function keyboardFocus(el: HTMLElement) {
+  await userEvent.keyboard("{Shift}");
+  el.focus();
+}
+
+// ------------------------------------------------------------------- tests
+
+describe("display", () => {
+  test("headers, values, option labels and empty cells", async () => {
+    mount();
+    await expect.element(page.getByRole("table", { name: "Items" })).toBeVisible();
+    const headers = page
+      .getByRole("columnheader")
+      .elements()
+      .map((th) => th.textContent);
+    expect(headers).toEqual(["Name", "Qty", "Kind", "Due", "SKU"]);
+    expect(text(0, "name")).toBe("Widget");
+    expect(text(0, "qty")).toBe("3");
+    expect(text(0, "kind")).toBe("Tool"); // the option's label, not "tool"
+    await expect.element(at(1, "due")).toHaveAccessibleName("Empty");
+  });
+
+  test("number columns align to the end", () => {
+    mount();
+    expect(trigger(0, "qty").dataset.align).toBe("end");
+    expect(trigger(0, "name").dataset.align).toBe("start");
+  });
+});
+
+describe("icons", () => {
+  test("hidden until the cell is hovered", async () => {
+    mount();
+    expect(iconOpacity(0, "name")).toBe("0");
+    await at(0, "name").hover();
+    await expect.poll(() => iconOpacity(0, "name")).toBe("1");
+    expect(iconOpacity(1, "name")).toBe("0");
+  });
+
+  test("shown on keyboard focus too", async () => {
+    mount();
+    await keyboardFocus(trigger(0, "qty"));
+    await expect.poll(() => iconOpacity(0, "qty")).toBe("1");
+  });
+
+  test("a pencil on editable cells, a padlock on locked ones", () => {
+    mount();
+    expect(trigger(0, "name").dataset.state).toBe("editable");
+    expect(trigger(0, "sku").dataset.state).toBe("locked");
+    expect(trigger(2, "name").dataset.state).toBe("locked"); // archived row
+  });
+});
+
+describe("locked cells", () => {
+  test("say why to screen readers and can't be edited", async () => {
+    mount();
+    await expect.element(at(0, "sku")).toHaveAttribute("aria-disabled", "true");
+    await expect.element(at(0, "sku")).toHaveAccessibleDescription("Locked: Managed by inventory");
+    await expect
+      .element(at(2, "qty"))
+      .toHaveAccessibleDescription("Locked: Archived rows are read-only");
+    await at(0, "sku").click({ force: true }); // force: aria-disabled reads as disabled
+    await keyboardFocus(trigger(0, "sku"));
+    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard("{F2}");
+    expect(editor(0, "sku")).toBeNull();
+  });
+
+  test("hovering shows the reason in a tooltip; leaving hides it", async () => {
+    mount();
+    await at(0, "sku").hover();
+    await expect.poll(tooltipOpen).toBe(true);
+    expect(tooltip().textContent).toBe("Managed by inventory");
+    // above the cell
+    expect(tooltip().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      trigger(0, "sku").getBoundingClientRect().top,
+    );
+    await at(0, "name").hover();
+    await expect.poll(tooltipOpen).toBe(false);
+  });
+
+  test("the pointer can move onto the tooltip", async () => {
+    mount();
+    await at(0, "sku").hover();
+    await expect.poll(tooltipOpen).toBe(true);
+    await page.elementLocator(tooltip()).hover();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(tooltipOpen()).toBe(true);
+  });
+
+  test("keyboard focus shows it, Escape and blur hide it", async () => {
+    mount();
+    await keyboardFocus(trigger(2, "name"));
+    await expect.poll(tooltipOpen).toBe(true);
+    expect(tooltip().textContent).toBe("Archived rows are read-only");
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(tooltipOpen).toBe(false);
+
+    await keyboardFocus(trigger(0, "sku"));
+    await expect.poll(tooltipOpen).toBe(true);
+    await userEvent.keyboard("{Tab}");
+    await expect.poll(tooltipOpen).toBe(false);
+  });
+
+  test("the pointer leaving one cell doesn't hide the tooltip of a focused other", async () => {
+    mount();
+    await at(0, "sku").hover();
+    await expect.poll(tooltipOpen).toBe(true);
+    await keyboardFocus(trigger(2, "qty"));
+    await expect.poll(() => tooltip().textContent).toBe("Archived rows are read-only");
+    await page.getByRole("textbox", { name: "before" }).hover(); // leaves the SKU cell
+    await new Promise((r) => setTimeout(r, 300));
+    expect(tooltipOpen()).toBe(true);
+  });
+
+  test("editable cells have no tooltip, just a hint", async () => {
+    mount();
+    await at(0, "name").hover();
+    await keyboardFocus(trigger(0, "name"));
+    await expect.element(at(0, "name")).toHaveAccessibleDescription("Press Enter to edit.");
+    expect(tooltipOpen()).toBe(false);
+  });
+});
+
+describe("editing", () => {
+  test("Enter opens the editor; Enter saves and returns focus to the cell", async () => {
+    const { saves } = mount();
+    await keyboardFocus(trigger(0, "name"));
+    await userEvent.keyboard("{Enter}");
+    const input = editor(0, "name")!;
+    await expect.element(page.elementLocator(input)).toHaveFocus();
+    expect(input.value).toBe("Widget");
+    await userEvent.keyboard("Sprocket{Enter}"); // the text was selected, so this replaces it
+
+    expect(saves).toEqual([["a", "name", "Sprocket"]]);
+    await expect.element(at(0, "name")).toHaveFocus();
+    expect(text(0, "name")).toBe("Sprocket");
+  });
+
+  test("F2 opens it too; Escape cancels and returns focus", async () => {
+    const { saves } = mount();
+    const seen: string[] = [];
+    const onKey = (e: KeyboardEvent) => seen.push(e.key);
+    document.addEventListener("keydown", onKey);
+    try {
+      await keyboardFocus(trigger(1, "name"));
+      await userEvent.keyboard("{F2}");
+      await userEvent.keyboard("Nope{Escape}");
+      expect(editor(1, "name")).toBeNull();
+      await expect.element(at(1, "name")).toHaveFocus();
+      expect(text(1, "name")).toBe("Gadget");
+      expect(saves).toEqual([]);
+      expect(seen).not.toContain("Escape"); // kept from the shell's Escape handler
+    } finally {
+      document.removeEventListener("keydown", onKey);
+    }
+  });
+
+  test("a click opens it; blur saves without pulling focus back", async () => {
+    const { saves } = mount();
+    await at(1, "name").click();
+    await userEvent.keyboard("Doohickey");
+    await userEvent.keyboard("{Tab}");
+    expect(saves).toEqual([["b", "name", "Doohickey"]]);
+    expect(editor(1, "name")).toBeNull();
+    expect(document.activeElement).not.toBe(trigger(1, "name"));
+  });
+
+  test("saving an unchanged value doesn't call onSave", async () => {
+    const { saves } = mount();
+    await at(0, "name").click();
+    await userEvent.keyboard("{Enter}");
+    expect(saves).toEqual([]);
+  });
+
+  test("number: saves a number, empty saves null", async () => {
+    const { saves } = mount();
+    await at(0, "qty").click();
+    await userEvent.keyboard("12.5{Enter}");
+    await at(1, "qty").click();
+    await userEvent.keyboard("{Backspace}{Enter}");
+    expect(saves).toEqual([
+      ["a", "qty", 12.5],
+      ["b", "qty", null],
+    ]);
+  });
+
+  test("select: arrow keys pick without saving, Enter saves", async () => {
+    const { saves } = mount();
+    await keyboardFocus(trigger(0, "kind"));
+    await userEvent.keyboard("{Enter}");
+    const select = editor(0, "kind") as HTMLSelectElement;
+    await expect.element(page.elementLocator(select)).toHaveFocus();
+    expect(select.value).toBe("tool");
+    await userEvent.keyboard("{ArrowDown}");
+    expect(select.value).toBe("part");
+    expect(saves).toEqual([]);
+    await userEvent.keyboard("{Enter}");
+    expect(saves).toEqual([["a", "kind", "part"]]);
+    expect(text(0, "kind")).toBe("Part");
+  });
+
+  test("select: a pointer pick saves at once", async () => {
+    const { saves } = mount();
+    await at(1, "kind").click();
+    // What a mouse pick from the open list looks like to the page
+    const select = editor(1, "kind")!;
+    select.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    select.value = "kit";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(saves).toEqual([["b", "kind", "kit"]]);
+    await expect.poll(() => text(1, "kind")).toBe("Kit");
+  });
+
+  test("date: saves YYYY-MM-DD", async () => {
+    const { saves } = mount();
+    await at(1, "due").click();
+    await page.elementLocator(editor(1, "due")!).fill("2027-03-15");
+    await userEvent.keyboard("{Enter}");
+    expect(saves).toEqual([["b", "due", "2027-03-15"]]);
+    expect(text(1, "due")).toBe("2027-03-15");
+  });
+});
+
+describe("saving", () => {
+  test("the new value shows at once, with a busy cell, and stays after the save", async () => {
+    mount();
+    await at(0, "name").click();
+    await userEvent.keyboard("Sprocket{Enter}");
+    // the fake backend takes 150ms; this is before it answers
+    expect(text(0, "name")).toBe("Sprocket");
+    expect(trigger(0, "name").getAttribute("aria-busy")).toBe("true");
+    await expect.poll(() => trigger(0, "name").getAttribute("aria-busy")).toBeNull();
+    expect(text(0, "name")).toBe("Sprocket");
+  });
+
+  test("a cell that's saving can't be edited again until it's done", async () => {
+    mount();
+    await at(0, "name").click();
+    await userEvent.keyboard("Sprocket{Enter}");
+    await at(0, "name").click();
+    expect(editor(0, "name")).toBeNull();
+  });
+
+  test("a failed save rolls back and says why", async () => {
+    const { backend } = mount();
+    backend.failNext("Server said no.");
+    await at(0, "name").click();
+    await userEvent.keyboard("Sprocket{Enter}");
+    expect(text(0, "name")).toBe("Sprocket");
+
+    await expect
+      .element(alert())
+      .toHaveTextContent(
+        "Couldn't save Name for Widget: Server said no. The previous value is back.",
+      );
+    expect(text(0, "name")).toBe("Widget");
+    expect(trigger(0, "name").hasAttribute("data-error")).toBe(true);
+    await expect.element(at(0, "name")).toHaveAccessibleDescription(/Server said no/);
+
+    await page.getByRole("button", { name: "Dismiss" }).click();
+    await expect.poll(alertText).toBe("");
+    expect(trigger(0, "name").hasAttribute("data-error")).toBe(false);
+  });
+
+  test("a reason without a full stop still reads as a sentence", async () => {
+    const { backend } = mount();
+    backend.failNext("Network down");
+    await at(1, "name").click();
+    await userEvent.keyboard("Thing{Enter}");
+    await expect
+      .element(alert())
+      .toHaveTextContent(
+        "Couldn't save Name for Gadget: Network down. The previous value is back.",
+      );
+  });
+
+  test("a later successful save of the failed cell clears the error", async () => {
+    const { backend } = mount();
+    backend.failNext("Server said no.");
+    await at(0, "name").click();
+    await userEvent.keyboard("Sprocket{Enter}");
+    await expect.element(alert()).toMatchTextContent("Server said no.");
+    await at(0, "name").click();
+    await userEvent.keyboard("Sprocket{Enter}");
+    expect(alertText()).toBe(""); // cleared as the new attempt starts
+    await expect.poll(() => trigger(0, "name").getAttribute("aria-busy")).toBeNull();
+    expect(text(0, "name")).toBe("Sprocket");
+  });
+});
+
+test.each([
+  ["awaits the refresh", true],
+  ["fires the refresh and forgets it", false],
+])(
+  "rows from a refreshed fetch, onSave %s: the saved value never flickers back",
+  async (_, wait) => {
+    // The shape Team uses in phase 2: rows are a keyed projection over a
+    // fetch, and onSave writes to the server and then refreshes the rows.
+    // The guess has to hold until the re-fetched rows land.
+    const backend = createFakeBackend({ delay: 100 });
+    let table = structuredClone(SEED);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const dispose = render(() => {
+      const rows = createProjection<Item[]>(async () => backend.request(() => table), [], {
+        key: "id",
+      });
+      const onSave: SaveHandler<Item> = async (row, column, value) => {
+        await backend.request(() => {
+          table = table.map((r) => (r.id === row.id ? { ...r, [column.key]: value } : r));
+        });
+        if (wait) await refresh(rows);
+        else void refresh(rows);
+      };
+      return (
+        <Loading fallback={<p>Loading…</p>}>
+          <DataTable
+            label="Items"
+            rows={rows}
+            columns={columns}
+            rowKey={(r) => r.id}
+            onSave={onSave}
+          />
+        </Loading>
+      );
+    }, host);
+    cleanup = async () => {
+      dispose();
+      host.remove();
+    };
+
+    await expect.element(page.getByRole("table", { name: "Items" })).toBeVisible();
+    const seen: string[] = [];
+    const observer = new MutationObserver(() => seen.push(text(0, "name")));
+    observer.observe(tbody(), { subtree: true, childList: true, characterData: true });
+
+    await at(0, "name").click();
+    await userEvent.keyboard("Sprocket{Enter}");
+    await expect
+      .poll(() => trigger(0, "name").getAttribute("aria-busy"), { timeout: 3000 })
+      .toBeNull();
+    await new Promise((r) => setTimeout(r, 300));
+    observer.disconnect();
+
+    expect(text(0, "name")).toBe("Sprocket");
+    const first = seen.indexOf("Sprocket");
+    expect(first).toBeGreaterThanOrEqual(0);
+    expect(seen.slice(first)).not.toContain("Widget");
+  },
+);

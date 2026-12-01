@@ -1,0 +1,154 @@
+import { sva } from "@/styled-system/css";
+
+/**
+ * DataTable. The pencil/padlock (`icon`) is hidden until its cell's trigger
+ * is hovered or has keyboard focus: the trigger carries the `group` class.
+ */
+export const dataTable = sva({
+  slots: [
+    "root",
+    "alert",
+    "alert_text",
+    "alert_dismiss",
+    "scroller",
+    "table",
+    "head_cell",
+    "cell",
+    "trigger",
+    "value",
+    "icon",
+    "spinner",
+    "editor",
+    "tooltip",
+  ],
+  base: {
+    root: { display: "flex", flexDirection: "column", gap: "2", minWidth: "0" },
+
+    // Always in the DOM (a live region must exist before its message does)
+    alert: {
+      display: "flex",
+      alignItems: "start",
+      gap: "2",
+      px: "3",
+      py: "2",
+      rounded: "md",
+      fontSize: "sm",
+      bg: "red.950/60",
+      borderWidth: "1px",
+      borderColor: "red.500/50",
+      color: "red.100",
+      _empty: { display: "none" },
+    },
+    alert_text: { flex: "1" },
+    alert_dismiss: {
+      flexShrink: "0",
+      display: "grid",
+      placeItems: "center",
+      boxSize: "6",
+      rounded: "sm",
+      cursor: "pointer",
+      _hover: { bg: "white/10" },
+      _focusVisible: { outline: "2px solid", outlineColor: "blue.400" },
+    },
+
+    scroller: {
+      overflowX: "auto",
+      rounded: "lg",
+      borderWidth: "1px",
+      borderColor: "white/10",
+      bg: "slate.800",
+    },
+    table: { width: "full", borderCollapse: "collapse", fontSize: "sm" },
+    head_cell: {
+      px: "3",
+      py: "2",
+      textAlign: "start",
+      fontWeight: "medium",
+      color: "gray.300",
+      whiteSpace: "nowrap",
+      bg: "slate.900/50",
+      borderBottomWidth: "1px",
+      borderColor: "white/10",
+      "&[data-align=end]": { textAlign: "end" },
+    },
+    cell: {
+      p: "0", // the trigger or editor fills the cell
+      borderTopWidth: "1px",
+      borderColor: "white/5",
+      "tr:first-child > &": { borderTopWidth: "0" },
+    },
+
+    trigger: {
+      width: "full",
+      minHeight: "10",
+      display: "flex",
+      alignItems: "center",
+      gap: "2",
+      px: "3",
+      py: "2",
+      textAlign: "start",
+      color: "inherit",
+      cursor: "pointer",
+      _hover: { bg: "white/5" },
+      _focusVisible: { outline: "2px solid", outlineColor: "blue.400", outlineOffset: "-2px" },
+      // Icon on the inner side, so the value lines up with the header's end
+      "&[data-align=end]": { flexDirection: "row-reverse", textAlign: "end" },
+      "&[data-state=locked]": { cursor: "default", color: "gray.400" },
+      "&[data-error]": { boxShadow: "inset 0 0 0 2px token(colors.red.400)" },
+    },
+    value: { minWidth: "0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+    icon: {
+      flexShrink: "0",
+      color: "gray.400",
+      opacity: 0,
+      transition: "opacity 0.1s ease",
+      _groupHover: { opacity: 1 },
+      _groupFocusVisible: { opacity: 1 },
+      _motionReduce: { transition: "none" },
+    },
+    spinner: {
+      flexShrink: "0",
+      boxSize: "3.5",
+      rounded: "full",
+      borderWidth: "2px",
+      borderColor: "currentColor",
+      borderTopColor: "transparent",
+      color: "blue.300",
+      animation: "spin",
+    },
+
+    editor: {
+      // Width 0, stretched by min-width: the input's own preferred width
+      // would otherwise widen its column and shift the table while editing
+      width: "0",
+      minWidth: "full",
+      minHeight: "10",
+      px: "3",
+      py: "2",
+      bg: "slate.950",
+      color: "white",
+      outline: "2px solid",
+      outlineColor: "blue.400",
+      outlineOffset: "-2px",
+      colorScheme: "dark", // dark native pickers for date and select
+      "&[aria-invalid=true]": { outlineColor: "red.400" },
+      "&[data-align=end]": { textAlign: "end" },
+    },
+
+    tooltip: {
+      position: "fixed",
+      inset: "auto",
+      margin: "0",
+      maxWidth: "64",
+      px: "2",
+      py: "1",
+      rounded: "md",
+      fontSize: "xs",
+      bg: "gray.900",
+      color: "white",
+      borderWidth: "1px",
+      borderColor: "white/15",
+      shadow: "lg",
+    },
+  },
+});
