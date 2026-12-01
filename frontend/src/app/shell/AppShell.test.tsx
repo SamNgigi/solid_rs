@@ -80,6 +80,14 @@ describe("desktop", () => {
       await shell.main.hover();
       await shell.toggle.hover();
       await expect.poll(() => shown(shell.panel)).toBe(true);
+      // visibility flips at once but the panel is still sliding in; until it
+      // arrives, the pointer can land beside it instead of on it
+      await Promise.all(
+        shell.panel
+          .element()
+          .getAnimations()
+          .map((a) => a.finished),
+      );
       return shell;
     }
 
