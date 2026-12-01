@@ -1,4 +1,4 @@
-import { For, useContext } from "solid-js";
+import { createUniqueId, For, useContext } from "solid-js";
 import { css } from "@/styled-system/css";
 import { icon } from "@/shared/ui/recipes/icon.recipe";
 import IconSearch from "~icons/lucide/search";
@@ -19,6 +19,7 @@ const onMenuClick = (e: MouseEvent) => {
 /** Search, resource links (inline or overflow) and the account button. */
 export default function TopBar() {
   const sidebar = useContext(SidebarContext);
+  const menuId = createUniqueId();
 
   return (
     <div class={styles.top_bar} inert={sidebar.drawerOpen()}>
@@ -44,14 +45,14 @@ export default function TopBar() {
         <button
           type="button"
           class={styles.more_button}
-          popovertarget="more-menu"
+          popovertarget={menuId}
           aria-label="More links"
         >
           <IconMore class={icon()} aria-hidden="true" />
         </button>
 
         <nav
-          id="more-menu"
+          id={menuId}
           popover="auto"
           aria-label="Resources"
           class={styles.more_menu}
