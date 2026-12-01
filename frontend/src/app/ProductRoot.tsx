@@ -1,6 +1,5 @@
 import { createMemo } from "solid-js";
 import { css } from "@/styled-system/css";
-import { appShell } from "@/shared/ui/recipes/layout.recipe";
 import { icon } from "@/shared/ui/recipes/icon.recipe";
 import IconPanelLeft from "~icons/lucide/panel-left";
 import IconSearch from "~icons/lucide/search";
@@ -10,7 +9,10 @@ import IconFolder from "~icons/lucide/folder-kanban";
 import IconUsers from "~icons/lucide/users";
 import IconChart from "~icons/lucide/chart-column";
 import IconSettings from "~icons/lucide/settings";
+import { appShell } from "./shell/app-shell.recipe";
+import { sideNav } from "./shell/side-nav.recipe";
 import { createSidebar } from "./shell/sidebar";
+import { topBar } from "./shell/top-bar.recipe";
 
 const TOP_LINKS = [
   { href: "/docs", label: "Docs" },
@@ -34,6 +36,9 @@ export default function ProductRoot() {
 
   // Call the recipe once per state change, not once per slot
   const styles = createMemo(() => appShell({ state: sidebar.state() }));
+  // No state variants, so these are plain class maps
+  const bar = topBar();
+  const nav = sideNav();
 
   // Swap for your router's location, e.g. useLocation().pathname
   const current = () => "/dashboard";
@@ -48,13 +53,13 @@ export default function ProductRoot() {
   const NavItem = (item: SideItem) => (
     <a
       href={item.href}
-      class={styles().nav_item}
+      class={nav.nav_item}
       aria-current={current() === item.href ? "page" : undefined}
     >
-      <span class={styles().nav_icon}>
+      <span class={nav.nav_icon}>
         <item.Icon class={icon()} aria-hidden="true" />
       </span>
-      <span class={styles().label}>{item.label}</span>
+      <span class={nav.label}>{item.label}</span>
     </a>
   );
 
@@ -80,18 +85,18 @@ export default function ProductRoot() {
           </a>
         </div>
 
-        <div class={styles().top_bar} inert={sidebar.drawerOpen()}>
-          <label class={styles().search}>
+        <div class={bar.top_bar} inert={sidebar.drawerOpen()}>
+          <label class={bar.search}>
             <IconSearch class={icon()} aria-hidden="true" />
             <span class={css({ srOnly: true })}>Search</span>
-            <input type="search" placeholder="Search…" class={styles().search_input} />
+            <input type="search" placeholder="Search…" class={bar.search_input} />
           </label>
 
-          <div class={styles().actions}>
+          <div class={bar.actions}>
             {/* Wide bar: inline links */}
-            <nav aria-label="Resources" class={styles().links}>
+            <nav aria-label="Resources" class={bar.links}>
               {TOP_LINKS.map((l) => (
-                <a href={l.href} class={styles().link}>
+                <a href={l.href} class={bar.link}>
                   {l.label}
                 </a>
               ))}
@@ -100,7 +105,7 @@ export default function ProductRoot() {
             {/* Narrow bar: overflow popover */}
             <button
               type="button"
-              class={styles().more_button}
+              class={bar.more_button}
               popovertarget="more-menu"
               aria-label="More links"
             >
@@ -111,17 +116,17 @@ export default function ProductRoot() {
               id="more-menu"
               popover="auto"
               aria-label="Resources"
-              class={styles().more_menu}
+              class={bar.more_menu}
               onClick={onMenuClick}
             >
               {TOP_LINKS.map((l) => (
-                <a href={l.href} class={styles().menu_link}>
+                <a href={l.href} class={bar.menu_link}>
                   {l.label}
                 </a>
               ))}
             </nav>
 
-            <button type="button" class={styles().avatar} aria-label="Account menu">
+            <button type="button" class={bar.avatar} aria-label="Account menu">
               JD
             </button>
           </div>
@@ -136,11 +141,11 @@ export default function ProductRoot() {
         onPointerLeave={sidebar.panel.onPointerLeave}
         onClick={sidebar.panel.onClick}
       >
-        <div class={styles().nav_section}>
-          <div class={styles().nav_heading}>Workspace</div>
+        <div class={nav.nav_section}>
+          <div class={nav.nav_heading}>Workspace</div>
           {SIDE_MAIN.map(NavItem)}
         </div>
-        <div class={styles().nav_section}>{SIDE_FOOTER.map(NavItem)}</div>
+        <div class={nav.nav_section}>{SIDE_FOOTER.map(NavItem)}</div>
       </nav>
 
       <main class={styles().main} inert={sidebar.drawerOpen()}>
