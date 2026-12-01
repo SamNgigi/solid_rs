@@ -9,36 +9,17 @@ const shown = {
   transition: `transform ${ease}, box-shadow ${ease}, visibility 0s`,
 } as const;
 
+/**
+ * The shell frame: everything whose styles change with the sidebar state.
+ *
+ * `container` defines the CSS variables the other shell recipes read:
+ *   --top-nav-h, --top-nav-pe   top bar height and right inset (topBar)
+ *   --gutter, --hit, --gap      icon box, inset and icon-label gap (sideNav)
+ *   --side-nav-w, --brand-w     panel width and fixed corner width
+ * Rename one here and grep for it in top-bar.recipe.ts and side-nav.recipe.ts.
+ */
 export const appShell = sva({
-  slots: [
-    // shell
-    "container",
-    "main",
-    "scrim",
-    // fixed corner (toggle + site name)
-    "brand",
-    "toggle",
-    "site_name",
-    // top nav
-    "top_nav",
-    "top_bar",
-    "search",
-    "search_input",
-    "actions",
-    "links",
-    "link",
-    "more_button",
-    "more_menu",
-    "menu_link",
-    "avatar",
-    // side nav
-    "side_nav",
-    "nav_section",
-    "nav_heading",
-    "nav_item",
-    "nav_icon",
-    "label",
-  ],
+  slots: ["container", "main", "scrim", "brand", "toggle", "site_name", "top_nav", "side_nav"],
 
   base: {
     // ---------------------------------------------------------------- shell
@@ -87,7 +68,6 @@ export const appShell = sva({
       transition: `opacity ${ease}`,
       _motionReduce: { transition: "none" },
     },
-
     // ---------------------------------------------------------- fixed corner
     brand: {
       // header isn't positioned, so this resolves against the container and
@@ -123,7 +103,6 @@ export const appShell = sva({
       letterSpacing: "wider",
       whiteSpace: "nowrap",
     },
-
     // ------------------------------------------------------------- top nav
     top_nav: {
       gridArea: "top_nav",
@@ -137,121 +116,6 @@ export const appShell = sva({
       // no z-index/filter/transform/container-type here: any of them would
       // trap the brand's position or z-index inside the header
     },
-    // Container-query host for the top nav contents
-    top_bar: {
-      flex: "1",
-      minWidth: "0",
-      display: "flex",
-      alignItems: "center",
-      gap: { base: "2", md: "4" },
-      containerType: "inline-size",
-    },
-    search: {
-      flex: "1", // absorbs width changes when the sidebar pins
-      minWidth: "0",
-      maxW: "md",
-      display: "flex",
-      alignItems: "center",
-      gap: "2",
-      h: "9",
-      px: "3",
-      rounded: "md",
-      bg: "white/10",
-      color: "gray.300",
-      _focusWithin: { outline: "2px solid", outlineColor: "blue.400" },
-    },
-    search_input: {
-      flex: "1",
-      minWidth: "0",
-      bg: "transparent",
-      outline: "none",
-      color: "white",
-      _placeholder: { color: "gray.400" },
-    },
-
-    // links + overflow + avatar travel together, pinned right
-    actions: {
-      display: "flex",
-      alignItems: "center",
-      gap: "1",
-      ms: "auto",
-      flexShrink: "0",
-    },
-    links: {
-      display: "none",
-      alignItems: "center",
-      gap: "1",
-      "@container (min-width: 34rem)": { display: "flex" },
-    },
-    link: {
-      px: "3",
-      py: "1.5",
-      rounded: "md",
-      fontSize: "sm",
-      color: "gray.200",
-      whiteSpace: "nowrap",
-      _hover: { bg: "white/10", color: "white" },
-      _focusVisible: { outline: "2px solid", outlineColor: "blue.400" },
-    },
-    more_button: {
-      display: "grid",
-      placeItems: "center",
-      boxSize: "9",
-      rounded: "md",
-      cursor: "pointer",
-      color: "gray.200",
-      _hover: { bg: "white/10", color: "white" },
-      _focusVisible: { outline: "2px solid", outlineColor: "blue.400" },
-      "@container (min-width: 34rem)": { display: "none" },
-    },
-    more_menu: {
-      // override the UA popover defaults (centred via inset:0 + margin:auto)
-      position: "fixed",
-      inset: "auto",
-      top: "calc(var(--top-nav-h) - token(spacing.1))",
-      right: "var(--top-nav-pe)",
-      m: "0",
-      minW: "48",
-      p: "1",
-      display: "flex",
-      flexDirection: "column",
-      gap: "0.5",
-      rounded: "lg",
-      bg: "slate.800",
-      color: "white",
-      border: "1px solid",
-      borderColor: "white/10",
-      boxShadow: "xl",
-      // display:flex overrides the UA's hidden-when-closed rule; restore it
-      "&:not(:popover-open)": { display: "none" },
-      // bar widened past the breakpoint while open → hide the stale menu
-      "@container (min-width: 34rem)": { display: "none" },
-    },
-    menu_link: {
-      display: "flex",
-      alignItems: "center",
-      px: "3",
-      h: "9",
-      rounded: "md",
-      fontSize: "sm",
-      color: "gray.200",
-      _hover: { bg: "white/10", color: "white" },
-      _focusVisible: { outline: "2px solid", outlineColor: "blue.400" },
-    },
-    avatar: {
-      flexShrink: "0",
-      ms: "1",
-      boxSize: "8",
-      rounded: "full",
-      bg: "blue.500",
-      display: "grid",
-      placeItems: "center",
-      fontSize: "xs",
-      fontWeight: "semibold",
-      cursor: "pointer",
-      _focusVisible: { outline: "2px solid", outlineColor: "blue.400" },
-    },
-
     // ------------------------------------------------------------ side nav
     side_nav: {
       // Absolutely positioned grid item: its grid area (both rows) is the
@@ -275,42 +139,6 @@ export const appShell = sva({
       transition: `transform ${ease}, box-shadow ${ease}, visibility 0s linear 200ms`,
       _motionReduce: { transition: "none" },
     },
-    nav_section: {
-      display: "flex",
-      flexDirection: "column",
-      gap: "1",
-      px: "var(--gutter)", // same inset as brand → icons share the toggle's x
-      py: "2",
-      _last: { mt: "auto" }, // footer section sticks to the bottom
-    },
-    nav_heading: {
-      ps: "calc(var(--hit) + var(--gap))", // lines up with labels / "ACME"
-      pb: "1",
-      fontSize: "xs",
-      fontWeight: "medium",
-      textTransform: "uppercase",
-      letterSpacing: "wider",
-      color: "gray.400",
-    },
-    nav_item: {
-      display: "flex",
-      alignItems: "center",
-      gap: "var(--gap)",
-      h: "var(--hit)",
-      rounded: "md",
-      fontSize: "sm",
-      color: "gray.300",
-      _hover: { bg: "white/10", color: "white" },
-      _currentPage: { bg: "white/15", color: "white" },
-      _focusVisible: { outline: "2px solid", outlineColor: "blue.400" },
-    },
-    nav_icon: {
-      flexShrink: "0",
-      display: "grid",
-      placeItems: "center",
-      boxSize: "var(--hit)", // same box as the toggle → centres align
-    },
-    label: { whiteSpace: "nowrap" },
   },
 
   variants: {
