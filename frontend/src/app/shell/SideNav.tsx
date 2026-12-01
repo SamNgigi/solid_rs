@@ -9,12 +9,10 @@ const styles = sideNav();
 /**
  * The sidebar panel. AppShell passes the panel's class (it changes with the
  * sidebar state); this component owns the landmark, its handlers and links.
+ * The router marks the link for the current page (aria-current, data-active).
  */
 export default function SideNav(props: { class: string }) {
   const sidebar = useContext(SidebarContext);
-
-  // Swap for your router's location, e.g. useLocation().pathname
-  const current = () => "/dashboard";
 
   return (
     <nav
@@ -32,11 +30,8 @@ export default function SideNav(props: { class: string }) {
             {section.heading && <div class={styles.nav_heading}>{section.heading}</div>}
             <For each={section.items}>
               {(item) => (
-                <a
-                  href={item.href}
-                  class={styles.nav_item}
-                  aria-current={current() === item.href ? "page" : undefined}
-                >
+                // Plain anchor: the router marks it aria-current / data-active
+                <a href={item.href} class={styles.nav_item}>
                   <span class={styles.nav_icon}>
                     <item.Icon class={icon()} aria-hidden="true" />
                   </span>

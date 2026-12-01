@@ -1,7 +1,8 @@
 import "./App.css";
 
-import AppShell from "@/app/shell/AppShell";
+import RootLayout from "@/app/RootLayout";
+import { Router } from "@/app/router";
 
 export default function App() {
-  return <AppShell>MAIN</AppShell>;
+  return <Router>{(props) => <RootLayout>{props.children}</RootLayout>}</Router>;
 }

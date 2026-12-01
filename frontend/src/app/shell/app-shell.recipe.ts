@@ -56,6 +56,7 @@ export const appShell = sva({
       minWidth: "0", // stops wide content from blowing out the 1fr track
       overflow: "auto",
       bg: "slate.600",
+      outline: "none", // focused by script after navigation, not a control
     },
     scrim: {
       position: "absolute",

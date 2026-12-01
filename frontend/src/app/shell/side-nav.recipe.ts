@@ -35,7 +35,8 @@ export const sideNav = sva({
       fontSize: "sm",
       color: "gray.300",
       _hover: { bg: "white/10", color: "white" },
-      _currentPage: { bg: "white/15", color: "white" },
+      // data-active: the router's prefix match, so /team/42 still lights "Team"
+      "&:is([aria-current=page], [data-active])": { bg: "white/15", color: "white" },
       _focusVisible: { outline: "2px solid", outlineColor: "blue.400" },
     },
     nav_icon: {

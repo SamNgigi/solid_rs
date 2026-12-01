@@ -45,7 +45,8 @@ export default function AppShell(props: ParentProps) {
 
         <SideNav class={styles().side_nav} />
 
-        <main class={styles().main} inert={sidebar.drawerOpen()}>
+        {/* tabindex -1: the router layout focuses main after navigating */}
+        <main class={styles().main} tabindex="-1" inert={sidebar.drawerOpen()}>
           {props.children}
         </main>
 
