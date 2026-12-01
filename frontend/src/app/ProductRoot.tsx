@@ -1,6 +1,7 @@
 import { createMemo, createSignal, onSettled } from "solid-js";
 import { css } from "@/styled-system/css";
-import { core } from "@/shared/ui/recipes/layout.recipe";
+import { token } from "@/styled-system/tokens";
+import { appShell } from "@/shared/ui/recipes/layout.recipe";
 import { icon } from "@/shared/ui/recipes/icon.recipe";
 import IconPanelLeft from "~icons/lucide/panel-left";
 import IconSearch from "~icons/lucide/search";
@@ -11,7 +12,8 @@ import IconUsers from "~icons/lucide/users";
 import IconChart from "~icons/lucide/chart-column";
 import IconSettings from "~icons/lucide/settings";
 
-const DESKTOP = "(min-width: 1024px)"; // keep in sync with Panda's `lg`
+// Panda's `lg` token, so JS and the CSS media queries agree on "desktop"
+const DESKTOP = `(min-width: ${token("breakpoints.lg")})`;
 const CLOSE_DELAY = 150; // ms grace when moving between toggle and panel
 
 type Pref = "auto" | "open" | "closed";
@@ -44,7 +46,7 @@ export default function ProductRoot() {
   const state = () => (peeking() ? "peek" : pref());
 
   // Call the recipe once per state change, not once per slot
-  const styles = createMemo(() => core({ state: state() }));
+  const styles = createMemo(() => appShell({ state: state() }));
 
   // Swap for your router's location, e.g. useLocation().pathname
   const current = () => "/dashboard";

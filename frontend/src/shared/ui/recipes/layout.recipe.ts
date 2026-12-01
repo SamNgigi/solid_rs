@@ -9,7 +9,7 @@ const shown = {
   transition: `transform ${ease}, box-shadow ${ease}, visibility 0s`,
 } as const;
 
-export const core = sva({
+export const appShell = sva({
   slots: [
     // shell
     "container",
@@ -52,6 +52,7 @@ export const core = sva({
       "--gutter": "token(spacing.3)",
       "--hit": "token(spacing.9)",
       "--gap": "token(spacing.2)",
+      "--top-nav-pe": "token(spacing.3)", // top bar's right inset; overflow menu aligns to it
 
       position: "relative", // containing block for brand, side_nav, scrim
       isolation: "isolate", // keep z-indexes local to the layout
@@ -101,7 +102,9 @@ export const core = sva({
       alignItems: "center",
       gap: "var(--gap)",
       px: "var(--gutter)",
-      pointerEvents: "none", // hovering "ACME" falls through to the panel
+      // Only the toggle and site name take the pointer; the rest of the block
+      // falls through to the panel beneath (see the peek variant for "ACME")
+      pointerEvents: "none",
     },
     toggle: {
       pointerEvents: "auto",
@@ -126,7 +129,7 @@ export const core = sva({
       gridArea: "top_nav",
       minWidth: "0",
       display: "flex",
-      pe: "3",
+      pe: "var(--top-nav-pe)",
       ps: "var(--brand-w)", // collapsed/peek/mobile: clear the brand block
       bg: "slate.800",
       transition: `padding-inline-start ${ease}`,
@@ -206,7 +209,7 @@ export const core = sva({
       position: "fixed",
       inset: "auto",
       top: "calc(var(--top-nav-h) - token(spacing.1))",
-      right: "token(spacing.3)", // matches top_nav's pe
+      right: "var(--top-nav-pe)",
       m: "0",
       minW: "48",
       p: "1",
@@ -342,6 +345,9 @@ export const core = sva({
         container: { gridTemplateColumns: "[0px 1fr]" },
         side_nav: { ...shown, boxShadow: "2xl" },
         scrim: { opacity: 1 },
+        // "ACME" sits on top of the peeking panel; let the pointer reach the
+        // panel so moving from the toggle across the name keeps the peek open
+        site_name: { pointerEvents: "none" },
       },
     },
     debug: {
