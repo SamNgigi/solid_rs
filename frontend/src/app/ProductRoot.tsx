@@ -4,6 +4,7 @@ import { core } from "@/shared/ui/recipes/layout.recipe";
 import { icon } from "@/shared/ui/recipes/icon.recipe";
 import IconPanelLeft from "~icons/lucide/panel-left";
 import IconSearch from "~icons/lucide/search";
+import IconMore from "~icons/lucide/ellipsis-vertical";
 import IconDashboard from "~icons/lucide/layout-dashboard";
 import IconFolder from "~icons/lucide/folder-kanban";
 import IconUsers from "~icons/lucide/users";
@@ -11,7 +12,7 @@ import IconChart from "~icons/lucide/chart-column";
 import IconSettings from "~icons/lucide/settings";
 
 const DESKTOP = "(min-width: 1024px)"; // keep in sync with Panda's `lg`
-const CLOSE_DELAY = 150;
+const CLOSE_DELAY = 150; // ms grace when moving between toggle and panel
 
 type Pref = "auto" | "open" | "closed";
 
@@ -27,24 +28,32 @@ const SIDE_MAIN = [
   { href: "/team", label: "Team", Icon: IconUsers },
   { href: "/reports", label: "Reports", Icon: IconChart },
 ];
+
 const SIDE_FOOTER = [{ href: "/settings", label: "Settings", Icon: IconSettings }];
 
+type SideItem = (typeof SIDE_MAIN)[number];
+
 export default function ProductRoot() {
+  // "auto" = follow the breakpoint (pinned on desktop, closed on mobile)
   const [pref, setPref] = createSignal<Pref>("auto");
   const [peeking, setPeeking] = createSignal(false);
-  const [isDesktop, setIsDesktop] = createSignal(true);
+  const [isDesktop, setIsDesktop] = createSignal(true); // corrected in onSettled
 
   const open = () => pref() === "open" || (pref() === "auto" && isDesktop());
   const drawerOpen = () => open() && !isDesktop();
   const state = () => (peeking() ? "peek" : pref());
+
+  // Call the recipe once per state change, not once per slot
   const styles = createMemo(() => core({ state: state() }));
 
-  // Swap for your router's location (e.g. useLocation().pathname)
+  // Swap for your router's location, e.g. useLocation().pathname
   const current = () => "/dashboard";
 
-  // --- hover-to-peek (unchanged logic, now keyed off `open()`) ---
+  // ------------------------------------------------- hover-to-peek
+  // The toggle and the panel act as one hover zone.
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
   let suppressPeek = false;
+
   const cancelClose = () => clearTimeout(closeTimer);
   const scheduleClose = () => {
     cancelClose();
@@ -52,7 +61,7 @@ export default function ProductRoot() {
   };
 
   const onTogglePointerEnter = (e: PointerEvent) => {
-    if (e.pointerType !== "mouse") return;
+    if (e.pointerType !== "mouse") return; // touch/pen: tap just toggles
     cancelClose();
     if (!open() && !suppressPeek) setPeeking(true);
   };
@@ -65,13 +74,15 @@ export default function ProductRoot() {
     if (peeking()) scheduleClose();
   };
 
+  // ------------------------------------------------- clicks
   const onToggleClick = (e: MouseEvent) => {
     cancelClose();
     if (open()) {
       setPref("closed");
+      // Mouse is still over the toggle; don't instantly re-peek
       if (e.detail > 0) suppressPeek = true;
     } else {
-      setPref("open");
+      setPref("open"); // from closed or peek
     }
     setPeeking(false);
   };
@@ -83,6 +94,14 @@ export default function ProductRoot() {
     if (!isDesktop()) setPref("closed");
   };
 
+  // Close the overflow popover after choosing a link (client-side routing)
+  const onMenuClick = (e: MouseEvent) => {
+    if ((e.target as Element).closest("a")) {
+      (e.currentTarget as HTMLElement).hidePopover();
+    }
+  };
+
+  // ------------------------------------------------- lifecycle
   onSettled(() => {
     const mq = window.matchMedia(DESKTOP);
     setIsDesktop(mq.matches);
@@ -101,6 +120,7 @@ export default function ProductRoot() {
 
     mq.addEventListener("change", onChange);
     document.addEventListener("keydown", onKeyDown);
+
     return () => {
       mq.removeEventListener("change", onChange);
       document.removeEventListener("keydown", onKeyDown);
@@ -108,7 +128,7 @@ export default function ProductRoot() {
     };
   });
 
-  const NavItem = (item: (typeof SIDE_MAIN)[number]) => (
+  const NavItem = (item: SideItem) => (
     <a
       href={item.href}
       class={styles().nav_item}
@@ -124,6 +144,7 @@ export default function ProductRoot() {
   return (
     <div class={styles().container}>
       <header class={styles().top_nav}>
+        {/* Fixed corner: identical position in pinned, peek and closed */}
         <div class={styles().brand}>
           <button
             type="button"
@@ -149,17 +170,44 @@ export default function ProductRoot() {
             <input type="search" placeholder="Search…" class={styles().search_input} />
           </label>
 
-          <nav aria-label="Resources" class={styles().links}>
-            {TOP_LINKS.map((l) => (
-              <a href={l.href} class={styles().link}>
-                {l.label}
-              </a>
-            ))}
-          </nav>
+          <div class={styles().actions}>
+            {/* Wide bar: inline links */}
+            <nav aria-label="Resources" class={styles().links}>
+              {TOP_LINKS.map((l) => (
+                <a href={l.href} class={styles().link}>
+                  {l.label}
+                </a>
+              ))}
+            </nav>
 
-          <button type="button" class={styles().avatar} aria-label="Account menu">
-            JD
-          </button>
+            {/* Narrow bar: overflow popover */}
+            <button
+              type="button"
+              class={styles().more_button}
+              popovertarget="more-menu"
+              aria-label="More links"
+            >
+              <IconMore class={icon()} aria-hidden="true" />
+            </button>
+
+            <nav
+              id="more-menu"
+              popover="auto"
+              aria-label="Resources"
+              class={styles().more_menu}
+              onClick={onMenuClick}
+            >
+              {TOP_LINKS.map((l) => (
+                <a href={l.href} class={styles().menu_link}>
+                  {l.label}
+                </a>
+              ))}
+            </nav>
+
+            <button type="button" class={styles().avatar} aria-label="Account menu">
+              JD
+            </button>
+          </div>
         </div>
       </header>
 
