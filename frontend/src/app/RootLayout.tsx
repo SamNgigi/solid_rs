@@ -1,10 +1,11 @@
 import { createEffect, type ParentProps } from "solid-js";
 import { useLocation } from "@solidjs/router";
+import { createMembers, MembersContext } from "@/entities/member";
 import AppShell from "./shell/AppShell";
 
 /**
- * The router's root layout: stays mounted across navigations and wraps the
- * matched page in the shell.
+ * The router's root layout: stays mounted across navigations, provides the
+ * data that several slices share, and wraps the matched page in the shell.
  */
 export default function RootLayout(props: ParentProps) {
   const location = useLocation();
@@ -23,5 +24,10 @@ export default function RootLayout(props: ParentProps) {
     },
   );
 
-  return <AppShell>{props.children}</AppShell>;
+  return (
+    // One member list for every slice (Team edits it, Projects reads it)
+    <MembersContext value={createMembers()}>
+      <AppShell>{props.children}</AppShell>
+    </MembersContext>
+  );
 }
