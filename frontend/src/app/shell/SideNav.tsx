@@ -18,7 +18,8 @@ export default function SideNav(props: { class: string }) {
 
   return (
     <nav
-      id="side-nav"
+      ref={sidebar.panel.ref}
+      id={sidebar.panelId}
       aria-label="Main"
       class={props.class}
       onPointerEnter={sidebar.panel.onPointerEnter}

@@ -1,4 +1,4 @@
-import { createContext, createSignal, onSettled } from "solid-js";
+import { createContext, createSignal, createUniqueId, flush, onSettled } from "solid-js";
 import { token } from "@/styled-system/tokens";
 import { createMediaQuery } from "@/shared/lib/create-media-query";
 
@@ -13,8 +13,8 @@ export type SidebarState = SidebarPref | "peek";
 
 /**
  * Sidebar behaviour for the app shell: pinned on desktop, modal drawer on
- * mobile, hover-to-peek while closed. Owns no DOM; components wire the
- * returned handlers onto the toggle and the panel.
+ * mobile, hover-to-peek while closed. Components wire the returned refs,
+ * ids and handlers onto the toggle and the panel.
  */
 export function createSidebar() {
   const [pref, setPref] = createSignal<SidebarPref>("auto");
@@ -32,6 +32,18 @@ export function createSidebar() {
   const open = () => pref() === "open" || (pref() === "auto" && isDesktop());
   const drawerOpen = () => open() && !isDesktop();
   const state = (): SidebarState => (peeking() ? "peek" : pref());
+
+  const panelId = createUniqueId();
+  let toggleEl: HTMLElement | undefined;
+  let panelEl: HTMLElement | undefined;
+
+  // ------------------------------------------------- drawer focus
+  // On mobile the open panel is modal (the rest of the page is inert), so
+  // focus goes into it on open and back to the toggle on dismiss.
+  const focusPanel = () => {
+    flush(); // apply the open state now so the panel is visible, hence focusable
+    panelEl?.querySelector<HTMLElement>("a[href], button:not([disabled])")?.focus();
+  };
 
   // ------------------------------------------------- hover-to-peek
   // The toggle and the panel act as one hover zone.
@@ -56,14 +68,15 @@ export function createSidebar() {
     },
     onClick: (e: MouseEvent) => {
       cancelClose();
-      if (open()) {
-        setPref("closed");
-        // Mouse is still over the toggle; don't instantly re-peek
-        if (e.detail > 0) suppressPeek = true;
-      } else {
-        setPref("open"); // from closed or peek
-      }
+      const wasOpen = open();
+      setPref(wasOpen ? "closed" : "open"); // opening works from closed or peek
       setPeeking(false);
+      // Mouse is still over the toggle; don't instantly re-peek
+      if (wasOpen && e.detail > 0) suppressPeek = true;
+      if (!wasOpen && !isDesktop()) focusPanel();
+    },
+    ref: (el: HTMLElement) => {
+      toggleEl = el;
     },
   };
 
@@ -74,15 +87,24 @@ export function createSidebar() {
     onPointerLeave: () => {
       if (peeking()) scheduleClose();
     },
-    // Following a link dismisses a peek, and the drawer on mobile
+    // Following a link dismisses a peek, and the drawer on mobile. Focus is
+    // left to the navigation (a router should move it to the new page).
     onClick: (e: MouseEvent) => {
       if (!(e.target as Element).closest("a")) return;
       setPeeking(false);
       if (!isDesktop()) setPref("closed");
     },
+    ref: (el: HTMLElement) => {
+      panelEl = el;
+    },
   };
 
-  const close = () => setPref("closed");
+  /** Close the sidebar; when it was the mobile drawer, return focus to the toggle. */
+  const close = () => {
+    const wasDrawer = drawerOpen();
+    setPref("closed");
+    if (wasDrawer) toggleEl?.focus();
+  };
 
   onSettled(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -97,7 +119,7 @@ export function createSidebar() {
     };
   });
 
-  return { state, open, drawerOpen, isDesktop, close, toggle, panel };
+  return { state, open, drawerOpen, isDesktop, close, panelId, toggle, panel };
 }
 
 export type Sidebar = ReturnType<typeof createSidebar>;

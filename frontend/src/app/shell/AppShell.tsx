@@ -25,7 +25,8 @@ export default function AppShell(props: ParentProps) {
             <button
               type="button"
               class={styles().toggle}
-              aria-controls="side-nav"
+              ref={sidebar.toggle.ref}
+              aria-controls={sidebar.panelId}
               aria-expanded={sidebar.open() ? "true" : "false"}
               aria-label={sidebar.open() ? "Collapse sidebar" : "Expand sidebar"}
               onPointerEnter={sidebar.toggle.onPointerEnter}
