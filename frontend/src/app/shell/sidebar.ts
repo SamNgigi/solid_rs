@@ -1,4 +1,4 @@
-import { createSignal, onSettled } from "solid-js";
+import { createContext, createSignal, onSettled } from "solid-js";
 import { token } from "@/styled-system/tokens";
 import { createMediaQuery } from "@/shared/lib/create-media-query";
 
@@ -101,3 +101,6 @@ export function createSidebar() {
 }
 
 export type Sidebar = ReturnType<typeof createSidebar>;
+
+/** Provided by AppShell; useContext throws outside it. */
+export const SidebarContext = createContext<Sidebar>();

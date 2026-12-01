@@ -1,7 +1,7 @@
 import "./App.css";
 
-import ProductRoot from "@/app/ProductRoot";
+import AppShell from "@/app/shell/AppShell";
 
 export default function App() {
-  return <ProductRoot />;
+  return <AppShell>MAIN</AppShell>;
 }
