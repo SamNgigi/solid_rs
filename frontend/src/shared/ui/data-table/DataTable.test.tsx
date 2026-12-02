@@ -509,6 +509,9 @@ describe("deleting", () => {
     expect(names()).toEqual(["Gadget", "Relic"]);
 
     await page.getByRole("button", { name: "Undo" }).click();
+    // At once, before the server: back where it was, and saying so
+    expect(names()).toEqual(["Widget", "Gadget", "Relic"]);
+    expect(status().textContent).toBe("Restoring Widget…");
     await expect.poll(() => status().textContent).toBe("Restored Widget.");
     expect(restores).toEqual(["a"]);
     expect(names()).toEqual(["Widget", "Gadget", "Relic"]);
@@ -527,6 +530,19 @@ describe("deleting", () => {
       .element(alert())
       .toHaveTextContent("Couldn't delete Widget: Server said no. It's back in the table.");
     expect(names()).toEqual(["Widget", "Gadget", "Relic"]);
+    expect(status().textContent).toBe("");
+  });
+
+  test("a restore the server rejects takes the row away again and says why", async () => {
+    const { backend } = mount();
+    await askToDelete("Widget");
+    await confirm().getByRole("button", { name: "Delete" }).click();
+    await expect.poll(() => status().textContent).toMatch(/^Deleted Widget\./);
+    backend.failNext("Server said no.");
+    await page.getByRole("button", { name: "Undo" }).click();
+    expect(names()).toEqual(["Widget", "Gadget", "Relic"]); // the guess
+    await expect.element(alert()).toHaveTextContent("Couldn't restore Widget: Server said no.");
+    expect(names()).toEqual(["Gadget", "Relic"]);
     expect(status().textContent).toBe("");
   });
 
@@ -952,3 +968,62 @@ test.each([
     expect(seen.slice(first)).not.toContain("Widget");
   },
 );
+
+test("the Edit dialog closes onto rows that already hold the saved values", async () => {
+  // The slices' shape: rows are a projection over a fetch, and onSaveRow
+  // writes to the server and fires a refresh it doesn't wait for
+  const backend = createFakeBackend({ delay: 100 });
+  let table = structuredClone(SEED);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const dispose = render(() => {
+    const rows = createProjection<Item[]>(async () => backend.request(() => table), [], {
+      key: "id",
+    });
+    const onSave: SaveHandler<Item> = async () => {};
+    const onSaveRow: RowSaveHandler<Item> = async (row, changes) => {
+      await backend.request(() => {
+        table = table.map((r) => (r.id === row.id ? { ...r, ...changes } : r));
+      });
+      void refresh(rows);
+    };
+    return (
+      <Loading fallback={<p>Loading…</p>}>
+        <DataTable
+          label="Items"
+          rows={rows}
+          columns={columns}
+          rowKey={(r) => r.id}
+          rowLabel={(r) => r.name}
+          onSave={onSave}
+          onSaveRow={onSaveRow}
+        />
+      </Loading>
+    );
+  }, host);
+  cleanup = async () => {
+    for (const d of document.querySelectorAll("dialog")) d.close();
+    dispose();
+    host.remove();
+  };
+
+  await expect.element(page.getByRole("table", { name: "Items" })).toBeVisible();
+  await page.getByRole("button", { name: "Actions for Widget" }).click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  await page.getByRole("textbox", { name: "Name" }).fill("Sprocket");
+  const seen: string[] = [];
+  const observer = new MutationObserver(() => seen.push(text(0, "name")));
+  observer.observe(tbody(), { subtree: true, childList: true, characterData: true });
+  await page.getByRole("button", { name: "Save" }).click();
+  // Behind the dialog the cell already shows the new value, busy
+  await expect.poll(() => text(0, "name")).toBe("Sprocket");
+  expect(trigger(0, "name").getAttribute("aria-busy")).toBe("true");
+
+  await expect.element(page.getByRole("dialog"), { timeout: 3000 }).not.toBeInTheDocument();
+  await expect.poll(() => trigger(0, "name").getAttribute("aria-busy")).toBeNull();
+  await new Promise((r) => setTimeout(r, 300));
+  observer.disconnect();
+  expect(text(0, "name")).toBe("Sprocket");
+  // Never back to the old value while the refresh was landing
+  expect(seen.slice(seen.indexOf("Sprocket"))).not.toContain("Widget");
+});

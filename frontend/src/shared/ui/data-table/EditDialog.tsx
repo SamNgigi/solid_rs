@@ -85,6 +85,7 @@ export default function EditDialog<Row>(props: Props<Row>) {
     if (Object.keys(changes).length === 0) return close(); // nothing to save
 
     setSaving(true);
+    flush(); // show "Saving…" now: a write queued when onSave's action starts would wait for it
     try {
       await props.onSave(changes);
       close();

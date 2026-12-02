@@ -80,8 +80,8 @@ type Failure = { cell: string; message: string };
 
 /** What the status message above the table says about a delete. */
 type Notice<Row> =
-  | { kind: "deleting" | "restoring" | "restored"; key: string; label: string }
-  | { kind: "deleted"; key: string; label: string; row: Row };
+  | { kind: "deleting" | "restored"; key: string; label: string }
+  | { kind: "deleted"; key: string; label: string; row: Row; index: number };
 
 /** An error's message as a sentence. */
 function sentence(error: unknown): string {
@@ -113,7 +113,9 @@ export default function DataTable<Row>(props: Props<Row>) {
     saving: Record<string, boolean>;
     /** Rows on their way out, by row key: hidden until the delete settles. */
     deleted: Record<string, boolean>;
-  }>({ values: {}, saving: {}, deleted: {} });
+    /** Rows on their way back (Undo), by row key: shown where they were. */
+    restoring: Record<string, { row: Row; index: number }>;
+  }>({ values: {}, saving: {}, deleted: {}, restoring: {} });
 
   const [failure, setFailure] = createSignal<Failure | null>(null);
 
@@ -132,9 +134,28 @@ export default function DataTable<Row>(props: Props<Row>) {
     yield props.onDelete!(row);
   });
 
-  // Not optimistic (the row comes back when `rows` has it), but an action,
-  // so a refresh fired inside onRestore lands before it settles
-  const restore = action(function* (row: Row) {
+  // The Edit dialog's save: the changed cells show their new values (busy)
+  // at once, like a cell save, and the dialog waits for this to settle, so
+  // it closes onto rows that hold the new values
+  const saveRow = action(function* (key: string, row: Row, changes: Record<string, unknown>) {
+    setPending((d) => {
+      for (const [columnKey, value] of Object.entries(changes)) {
+        const cell = `${key}\u0000${columnKey}`;
+        d.values[cell] = { value };
+        d.saving[cell] = true;
+      }
+    });
+    yield props.onSaveRow!(row, changes);
+  });
+
+  // Undo: the row is back in the view at once, where it was, and the
+  // message says "Restoring…" until `rows` holds it again (or it fails and
+  // the row goes again). An action, so a refresh fired inside onRestore
+  // lands before it settles.
+  const restore = action(function* (key: string, row: Row, index: number) {
+    setPending((d) => {
+      d.restoring[key] = { row, index };
+    });
     yield props.onRestore!(row);
   });
 
@@ -196,11 +217,12 @@ export default function DataTable<Row>(props: Props<Row>) {
     if (row === undefined) return;
     const label = labelOf(row);
     const copy = structuredClone(snapshot(row)) as Row; // for Undo
+    const index = props.rows.indexOf(row);
     setNotice({ kind: "deleting", key, label });
     flush();
     noticeEl?.focus(); // the row, and its chevron, are going
     remove(key, row).then(
-      () => setNotice({ kind: "deleted", key, label, row: copy }),
+      () => setNotice({ kind: "deleted", key, label, row: copy, index }),
       (error: unknown) => {
         setNotice(null);
         setFailure({
@@ -215,8 +237,7 @@ export default function DataTable<Row>(props: Props<Row>) {
     const current = notice();
     if (current?.kind !== "deleted" || !props.onRestore) return;
     const { key, label } = current;
-    setNotice({ kind: "restoring", key, label });
-    restore(current.row).then(
+    restore(key, current.row, current.index).then(
       () => {
         setNotice({ kind: "restored", key, label });
         flush();
@@ -279,6 +300,11 @@ export default function DataTable<Row>(props: Props<Row>) {
     const current = sort();
     const column = current && props.columns.find((c) => c.key === current.key);
     const rows = props.rows.filter((row) => !pending.deleted[props.rowKey(row)]);
+    for (const [key, back] of Object.entries(pending.restoring)) {
+      if (!rows.some((row) => props.rowKey(row) === key)) {
+        rows.splice(Math.min(back.index, rows.length), 0, back.row);
+      }
+    }
     if (!current || !column) return rows;
     return sortRows(rows, (row) => sortValueOf(row, column), current.direction);
   });
@@ -358,19 +384,24 @@ export default function DataTable<Row>(props: Props<Row>) {
                 {
                   {
                     deleting: `Deleting ${n().label}…`,
-                    deleted: `Deleted ${n().label}.`,
-                    restoring: `Restoring ${n().label}…`,
+                    deleted: pending.restoring[n().key]
+                      ? `Restoring ${n().label}…`
+                      : `Deleted ${n().label}.`,
                     restored: `Restored ${n().label}.`,
                   }[n().kind]
                 }
               </span>
-              <Show when={n().kind === "deleted" && props.onRestore}>
+              <Show when={n().kind === "deleted" && !pending.restoring[n().key] && props.onRestore}>
                 <button type="button" class={styles.notice_action} onClick={undo}>
                   <IconUndo class={icon({ size: "sm" })} aria-hidden="true" />
                   Undo
                 </button>
               </Show>
-              <Show when={n().kind === "deleted" || n().kind === "restored"}>
+              <Show
+                when={
+                  (n().kind === "deleted" && !pending.restoring[n().key]) || n().kind === "restored"
+                }
+              >
                 <button
                   type="button"
                   class={styles.alert_dismiss}
@@ -592,7 +623,7 @@ export default function DataTable<Row>(props: Props<Row>) {
               const row = rowByKey(target().key) as Row;
               return textOf(column.value(row), row, column);
             }}
-            onSave={(changes) => props.onSaveRow!(rowByKey(target().key) as Row, changes)}
+            onSave={(changes) => saveRow(target().key, rowByKey(target().key) as Row, changes)}
             onClose={() => closeEdit(target().key)}
           />
         )}
