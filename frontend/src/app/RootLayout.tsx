@@ -1,7 +1,12 @@
 import { createEffect, type ParentProps } from "solid-js";
 import { useLocation } from "@solidjs/router";
 import { createMembers, MembersContext } from "@/entities/member";
+import { createSession, SessionContext } from "@/entities/session";
 import AppShell from "./shell/AppShell";
+
+// Fake sign-in until auth exists: Grace Hopper (an admin, not the owner, so
+// Team shows both of its role locks on different rows)
+const SIGNED_IN_MEMBER = "m2";
 
 /**
  * The router's root layout: stays mounted across navigations, provides the
@@ -25,9 +30,11 @@ export default function RootLayout(props: ParentProps) {
   );
 
   return (
-    // One member list for every slice (Team edits it, Projects reads it)
-    <MembersContext value={createMembers()}>
-      <AppShell>{props.children}</AppShell>
-    </MembersContext>
+    <SessionContext value={createSession(SIGNED_IN_MEMBER)}>
+      {/* One member list for every slice (Team edits it, Projects reads it) */}
+      <MembersContext value={createMembers()}>
+        <AppShell>{props.children}</AppShell>
+      </MembersContext>
+    </SessionContext>
   );
 }
