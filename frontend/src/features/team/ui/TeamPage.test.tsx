@@ -136,7 +136,7 @@ describe("saving", () => {
     await settled("linus", "role");
     expect(text("linus", "role")).toBe("Admin");
     expect(serverRow("m3").role).toBe("admin");
-    expect(members.byId("m3")?.role).toBe("admin"); // what Projects will read
+    expect(members.byId("m3")?.role).toBe("admin"); // what Projects reads
   });
 
   test("a save the server rejects rolls back and says why", async () => {

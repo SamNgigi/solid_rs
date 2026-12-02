@@ -2,7 +2,8 @@ import "@/App.css";
 import { createRouter, memoryHistory } from "@solidjs/router";
 import { render } from "@solidjs/web";
 import { afterEach, expect, test } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
+import { membersServer } from "@/entities/member";
 import RootLayout from "./RootLayout";
 import { appRoutes } from "./routes";
 
@@ -13,6 +14,7 @@ let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
   await unmount?.();
   unmount = undefined;
+  membersServer.reset(); // undo any edit a test made through the Team page
 });
 
 /** The app at `url`, on an in-memory history so the test page never navigates. */
@@ -65,6 +67,28 @@ test("Team reads the signed-in member from the layout", async () => {
   await mount("/team");
   await expect
     .element(page.getByText(/Signed in as\s*Grace Hopper/), { timeout: 3000 })
+    .toBeVisible();
+});
+
+test("a rename in Team shows up as a project owner on /projects", async () => {
+  await mount("/team");
+  const team = page.getByRole("table", { name: "Team members" });
+  await team.getByRole("button", { name: "Linus Okafor", exact: true }).click({ timeout: 3000 });
+  await userEvent.keyboard("{Control>}a{/Control}Linus Okafor-Mensah{Enter}");
+  // Saved, and the shared member list re-fetched (the fake backend takes 400ms)
+  await expect
+    .poll(() => document.querySelector("tbody [aria-busy]"), { timeout: 3000 })
+    .toBeNull();
+  expect(membersServer.table.find((m) => m.id === "m3")?.name).toBe("Linus Okafor-Mensah");
+
+  await sideLink("Projects").click();
+  await expect.element(heading("Projects")).toBeVisible();
+  // Linus owns "Mobile app MVP"; the owner column reads the same member list
+  const mobile = page.getByRole("table", { name: "Projects" }).getByRole("row", {
+    name: /Mobile app MVP/,
+  });
+  await expect
+    .element(mobile.getByRole("button", { name: "Linus Okafor-Mensah" }), { timeout: 3000 })
     .toBeVisible();
 });
 
