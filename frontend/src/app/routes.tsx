@@ -1,4 +1,5 @@
 import { defineRoutes, useNavigate } from "@solidjs/router";
+import { ProjectsPage } from "@/features/projects";
 import { SettingsPage } from "@/features/settings";
 import { TeamPage } from "@/features/team";
 import PlaceholderPage from "./pages/PlaceholderPage";
@@ -11,13 +12,12 @@ function RedirectHome() {
 
 /**
  * The app's route tree. A slice's route renders the page its index exports.
- * Projects gets its slice in phase 3; Dashboard and Reports stay
- * placeholders until they get content.
+ * Dashboard and Reports stay placeholders until they get content.
  */
 export const appRoutes = defineRoutes([
   { path: "/", component: RedirectHome },
   { path: "/dashboard", component: () => <PlaceholderPage title="Dashboard" /> },
-  { path: "/projects", component: () => <PlaceholderPage title="Projects" /> },
+  { path: "/projects", component: ProjectsPage },
   { path: "/team", component: TeamPage },
   { path: "/reports", component: () => <PlaceholderPage title="Reports" /> },
   { path: "/settings", component: SettingsPage },

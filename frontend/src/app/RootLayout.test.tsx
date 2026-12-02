@@ -53,6 +53,7 @@ test.each(["Team", "Projects", "Settings"])("/%s renders its page", async (name)
 
 test.each([
   ["/team", "Team members"],
+  ["/projects", "Projects"],
   ["/settings", "Settings"],
 ])("%s renders its slice's table", async (url, table) => {
   await mount(url);
