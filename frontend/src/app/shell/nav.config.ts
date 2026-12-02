@@ -1,8 +1,8 @@
+import { projectsNav } from "@/features/projects";
 import { settingsNav } from "@/features/settings";
 import { teamNav } from "@/features/team";
 import type { NavEntry } from "@/shared/config/nav";
 import IconDashboard from "~icons/lucide/layout-dashboard";
-import IconFolder from "~icons/lucide/folder-kanban";
 import IconChart from "~icons/lucide/chart-column";
 
 export type NavLink = { href: string; label: string };
@@ -25,7 +25,7 @@ export const SIDE_SECTIONS: SideNavSection[] = [
     heading: "Workspace",
     items: [
       { href: "/dashboard", label: "Dashboard", Icon: IconDashboard },
-      { href: "/projects", label: "Projects", Icon: IconFolder },
+      projectsNav,
       teamNav,
       { href: "/reports", label: "Reports", Icon: IconChart },
     ],
