@@ -79,6 +79,8 @@ function mount() {
   const backend = createFakeBackend({ delay: 150 });
   const saves: [string, string, unknown][] = [];
   const rowSaves: [string, Record<string, unknown>][] = [];
+  const deletes: string[] = [];
+  const restores: string[] = [];
   const host = document.createElement("div");
   host.style.padding = "48px 16px"; // room for the tooltip above the first row
   document.body.append(host);
@@ -108,6 +110,20 @@ function mount() {
         );
       });
     };
+    const onDelete = async (row: Item) => {
+      deletes.push(row.id);
+      await backend.request(() => null);
+      setRows((d) => d.filter((r) => r.id !== row.id));
+    };
+    // Back where it was in the seed order
+    const onRestore = async (row: Item) => {
+      restores.push(row.id);
+      await backend.request(() => null);
+      setRows((d) => {
+        const at = SEED.findIndex((s) => s.id === row.id);
+        d.splice(Math.min(at, d.length), 0, row);
+      });
+    };
     return (
       <>
         <input aria-label="before" />
@@ -119,6 +135,9 @@ function mount() {
           rowLabel={(r) => r.name}
           onSave={onSave}
           onSaveRow={onSaveRow}
+          onDelete={onDelete}
+          onRestore={onRestore}
+          canDelete={unlessArchived}
         />
       </>
     );
@@ -131,7 +150,7 @@ function mount() {
     dispose();
     host.remove();
   };
-  return { host, backend, saves, rowSaves };
+  return { host, backend, saves, rowSaves, deletes, restores };
 }
 
 // ---------------------------------------------------------------- locators
@@ -424,6 +443,100 @@ describe("row menu", () => {
       .element(item("Edit"))
       .toHaveAccessibleDescription("Nothing in this row can be edited");
     await item("Edit").click({ force: true });
+    expect(document.querySelector("dialog")).toBeNull();
+  });
+});
+
+describe("row menu keys", () => {
+  test("arrow keys, Home and End move between the items", async () => {
+    mount();
+    const focused = () => document.activeElement?.textContent;
+    await keyboardFocus(
+      page.getByRole("button", { name: "Actions for Widget" }).element() as HTMLElement,
+    );
+    await userEvent.keyboard("{ArrowDown}");
+    expect(focused()).toBe("Edit");
+    await userEvent.keyboard("{ArrowDown}");
+    expect(focused()).toBe("Delete");
+    await userEvent.keyboard("{ArrowDown}");
+    expect(focused()).toBe("Edit"); // wraps
+    await userEvent.keyboard("{End}");
+    expect(focused()).toBe("Delete");
+    await userEvent.keyboard("{Home}");
+    expect(focused()).toBe("Edit");
+    await userEvent.keyboard("{Escape}");
+    await userEvent.keyboard("{ArrowUp}"); // from the chevron: the last item
+    expect(focused()).toBe("Delete");
+  });
+});
+
+describe("deleting", () => {
+  const names = () =>
+    [...tbody().rows].map((r) => r.cells[COL.name].querySelector("button span")!.textContent);
+  const status = () => document.querySelector("[role=status]")!;
+  const confirm = () => page.getByRole("alertdialog", { name: "Delete Widget?" });
+  async function askToDelete(name: string) {
+    await page.getByRole("button", { name: `Actions for ${name}` }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+  }
+
+  test("asks first; Cancel keeps the row and returns focus", async () => {
+    const { deletes } = mount();
+    await askToDelete("Widget");
+    await expect.element(confirm()).toBeVisible();
+    await expect
+      .element(confirm())
+      .toHaveAccessibleDescription("You can undo this from the message above the table.");
+    await expect.element(confirm().getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}"); // Enter on its own cancels
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    expect(names()).toEqual(["Widget", "Gadget", "Relic"]);
+    expect(deletes).toEqual([]);
+    await expect.element(page.getByRole("button", { name: "Actions for Widget" })).toHaveFocus();
+  });
+
+  test("confirming removes the row at once, then offers Undo, which brings it back", async () => {
+    const { deletes, restores } = mount();
+    await askToDelete("Widget");
+    await confirm().getByRole("button", { name: "Delete" }).click();
+    // Before the server answers (150ms)
+    expect(names()).toEqual(["Gadget", "Relic"]);
+    expect(status().textContent).toBe("Deleting Widget…");
+    expect(document.activeElement).toBe(status());
+
+    await expect.poll(() => status().textContent).toMatch(/^Deleted Widget\./);
+    expect(deletes).toEqual(["a"]);
+    expect(names()).toEqual(["Gadget", "Relic"]);
+
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(() => status().textContent).toBe("Restored Widget.");
+    expect(restores).toEqual(["a"]);
+    expect(names()).toEqual(["Widget", "Gadget", "Relic"]);
+    await expect.element(page.getByRole("button", { name: "Actions for Widget" })).toHaveFocus();
+    await page.getByRole("button", { name: "Dismiss message" }).click();
+    expect(status().textContent).toBe("");
+  });
+
+  test("a delete the server rejects puts the row back and says why", async () => {
+    const { backend } = mount();
+    backend.failNext("Server said no.");
+    await askToDelete("Widget");
+    await confirm().getByRole("button", { name: "Delete" }).click();
+    expect(names()).toEqual(["Gadget", "Relic"]);
+    await expect
+      .element(alert())
+      .toHaveTextContent("Couldn't delete Widget: Server said no. It's back in the table.");
+    expect(names()).toEqual(["Widget", "Gadget", "Relic"]);
+    expect(status().textContent).toBe("");
+  });
+
+  test("Delete is disabled, with the reason, when canDelete locks it", async () => {
+    mount();
+    await page.getByRole("button", { name: "Actions for Relic" }).click();
+    const item = page.getByRole("menuitem", { name: "Delete" });
+    await expect.element(item).toHaveAttribute("aria-disabled", "true");
+    await expect.element(item).toHaveAccessibleDescription("Archived rows are read-only");
+    await item.click({ force: true });
     expect(document.querySelector("dialog")).toBeNull();
   });
 });

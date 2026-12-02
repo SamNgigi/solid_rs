@@ -8,6 +8,7 @@ import {
   For,
   onCleanup,
   Show,
+  snapshot,
 } from "solid-js";
 import { css } from "@/styled-system/css";
 import { icon } from "@/shared/ui/recipes/icon.recipe";
@@ -15,8 +16,11 @@ import IconChevronDown from "~icons/lucide/chevron-down";
 import IconLock from "~icons/lucide/lock";
 import IconPencil from "~icons/lucide/pencil";
 import IconSquarePen from "~icons/lucide/square-pen";
+import IconTrash from "~icons/lucide/trash";
+import IconUndo from "~icons/lucide/undo-2";
 import IconX from "~icons/lucide/x";
 import CellEditor, { type CommitReason } from "./CellEditor";
+import ConfirmDelete from "./ConfirmDelete";
 import EditDialog, { initialDrafts } from "./EditDialog";
 import HeaderCell from "./HeaderCell";
 import { createRowMenu, RowMenu, type MenuItem } from "./RowMenu";
@@ -55,9 +59,35 @@ type Props<Row> = {
   onSaveRow?: RowSaveHandler<Row>;
   /** Whether Edit is offered for a row. Default: when any of its cells is editable. */
   canEdit?: (row: Row) => Editability;
+  /**
+   * Delete a row (the row menu's "Delete", after a confirm dialog). The row
+   * disappears at once; resolve once `rows` no longer holds it, or reject
+   * to bring it back with the error's message. Without it, no Delete item.
+   */
+  onDelete?: (row: Row) => Promise<unknown>;
+  /** Whether Delete is offered for a row. Default: always. */
+  canDelete?: (row: Row) => Editability;
+  /**
+   * Undo a delete: gets a plain copy of the row as it was. Resolve once
+   * `rows` holds it again. Without it, the confirm dialog says a delete
+   * can't be undone and there's no Undo button.
+   */
+  onRestore?: (row: Row) => Promise<unknown>;
 };
 
+/** An error message for the alert; `cell` marks a cell, "" none (a row's delete). */
 type Failure = { cell: string; message: string };
+
+/** What the status message above the table says about a delete. */
+type Notice<Row> =
+  | { kind: "deleting" | "restoring" | "restored"; key: string; label: string }
+  | { kind: "deleted"; key: string; label: string; row: Row };
+
+/** An error's message as a sentence. */
+function sentence(error: unknown): string {
+  const reason = error instanceof Error ? error.message : String(error);
+  return /[.!?]$/.test(reason) ? reason : `${reason}.`;
+}
 
 /**
  * An editable table. Each cell is a button: an editable one shows a pencil
@@ -69,6 +99,7 @@ type Failure = { cell: string; message: string };
  */
 export default function DataTable<Row>(props: Props<Row>) {
   const ids = { hint: createUniqueId(), alert: createUniqueId() };
+  let noticeEl: HTMLElement | undefined;
   const cellId = (rowKey: string, column: Column<Row>) => `${rowKey}\u0000${column.key}`;
 
   // The cell being edited, and the trigger to return focus to afterwards
@@ -80,7 +111,9 @@ export default function DataTable<Row>(props: Props<Row>) {
   const [pending, setPending] = createOptimisticStore<{
     values: Record<string, { value: unknown }>;
     saving: Record<string, boolean>;
-  }>({ values: {}, saving: {} });
+    /** Rows on their way out, by row key: hidden until the delete settles. */
+    deleted: Record<string, boolean>;
+  }>({ values: {}, saving: {}, deleted: {} });
 
   const [failure, setFailure] = createSignal<Failure | null>(null);
 
@@ -90,6 +123,19 @@ export default function DataTable<Row>(props: Props<Row>) {
       d.saving[cell] = true;
     });
     yield props.onSave(row, column, value);
+  });
+
+  const remove = action(function* (key: string, row: Row) {
+    setPending((d) => {
+      d.deleted[key] = true;
+    });
+    yield props.onDelete!(row);
+  });
+
+  // Not optimistic (the row comes back when `rows` has it), but an action,
+  // so a refresh fired inside onRestore lands before it settles
+  const restore = action(function* (row: Row) {
+    yield props.onRestore!(row);
   });
 
   const tooltip = createCellTooltip();
@@ -110,7 +156,7 @@ export default function DataTable<Row>(props: Props<Row>) {
   };
 
   // Row actions: a chevron at the end of each row opens a menu
-  const hasActions = () => props.onSaveRow !== undefined;
+  const hasActions = () => props.onSaveRow !== undefined || props.onDelete !== undefined;
   const menu = createRowMenu();
   const rowButtons = new Map<string, HTMLButtonElement>();
   const rowByKey = (key: string) => props.rows.find((r) => props.rowKey(r) === key);
@@ -134,6 +180,55 @@ export default function DataTable<Row>(props: Props<Row>) {
     rowButtons.get(key)?.focus(); // back to the row's chevron
   };
 
+  // Delete: confirm, hide the row at once, then offer Undo above the table
+  const [confirming, setConfirming] = createSignal<{ key: string; label: string } | null>(null);
+  const [notice, setNotice] = createSignal<Notice<Row> | null>(null);
+
+  const cancelDelete = (key: string) => {
+    setConfirming(null);
+    flush();
+    rowButtons.get(key)?.focus();
+  };
+
+  const confirmDelete = (key: string) => {
+    setConfirming(null);
+    const row = rowByKey(key);
+    if (row === undefined) return;
+    const label = labelOf(row);
+    const copy = structuredClone(snapshot(row)) as Row; // for Undo
+    setNotice({ kind: "deleting", key, label });
+    flush();
+    noticeEl?.focus(); // the row, and its chevron, are going
+    remove(key, row).then(
+      () => setNotice({ kind: "deleted", key, label, row: copy }),
+      (error: unknown) => {
+        setNotice(null);
+        setFailure({
+          cell: "",
+          message: `Couldn't delete ${label}: ${sentence(error)} It's back in the table.`,
+        });
+      },
+    );
+  };
+
+  const undo = () => {
+    const current = notice();
+    if (current?.kind !== "deleted" || !props.onRestore) return;
+    const { key, label } = current;
+    setNotice({ kind: "restoring", key, label });
+    restore(current.row).then(
+      () => {
+        setNotice({ kind: "restored", key, label });
+        flush();
+        rowButtons.get(key)?.focus(); // the row is back; so is its chevron
+      },
+      (error: unknown) => {
+        setNotice(null);
+        setFailure({ cell: "", message: `Couldn't restore ${label}: ${sentence(error)}` });
+      },
+    );
+  };
+
   const menuItems = (): MenuItem[] => {
     const key = menu.openKey();
     const row = key === undefined ? undefined : rowByKey(key);
@@ -146,6 +241,16 @@ export default function DataTable<Row>(props: Props<Row>) {
         Icon: IconSquarePen,
         state: canEdit(row),
         run: () => setEditTarget({ key, initial: initialDrafts(row, props.columns) }),
+      });
+    }
+    if (props.onDelete) {
+      items.push({
+        id: "delete",
+        label: "Delete",
+        Icon: IconTrash,
+        tone: "danger",
+        state: props.canDelete ? props.canDelete(row) : true,
+        run: () => setConfirming({ key, label: labelOf(row) }),
       });
     }
     return items;
@@ -173,8 +278,9 @@ export default function DataTable<Row>(props: Props<Row>) {
   const view = createMemo(() => {
     const current = sort();
     const column = current && props.columns.find((c) => c.key === current.key);
-    if (!current || !column) return props.rows;
-    return sortRows(props.rows, (row) => sortValueOf(row, column), current.direction);
+    const rows = props.rows.filter((row) => !pending.deleted[props.rowKey(row)]);
+    if (!current || !column) return rows;
+    return sortRows(rows, (row) => sortValueOf(row, column), current.direction);
   });
   const ariaSort = (column: Column<Row>) => {
     const current = sort();
@@ -210,9 +316,10 @@ export default function DataTable<Row>(props: Props<Row>) {
     if (Object.is(value, column.value(row))) return; // unchanged
     save(cell, row, column, value).catch((error: unknown) => {
       const what = props.rowLabel ? `${column.header} for ${props.rowLabel(row)}` : column.header;
-      let reason = error instanceof Error ? error.message : String(error);
-      if (!/[.!?]$/.test(reason)) reason += ".";
-      setFailure({ cell, message: `Couldn't save ${what}: ${reason} The previous value is back.` });
+      setFailure({
+        cell,
+        message: `Couldn't save ${what}: ${sentence(error)} The previous value is back.`,
+      });
     });
   };
 
@@ -231,6 +338,48 @@ export default function DataTable<Row>(props: Props<Row>) {
               >
                 <IconX class={icon({ size: "sm" })} aria-hidden="true" />
               </button>
+            </>
+          )}
+        </Show>
+      </div>
+      {/* Deletes and their Undo; polite, and focused when a delete starts */}
+      <div
+        role="status"
+        tabindex="-1"
+        class={styles.notice}
+        ref={(node) => {
+          noticeEl = node;
+        }}
+      >
+        <Show when={notice()}>
+          {(n) => (
+            <>
+              <span class={styles.alert_text}>
+                {
+                  {
+                    deleting: `Deleting ${n().label}…`,
+                    deleted: `Deleted ${n().label}.`,
+                    restoring: `Restoring ${n().label}…`,
+                    restored: `Restored ${n().label}.`,
+                  }[n().kind]
+                }
+              </span>
+              <Show when={n().kind === "deleted" && props.onRestore}>
+                <button type="button" class={styles.notice_action} onClick={undo}>
+                  <IconUndo class={icon({ size: "sm" })} aria-hidden="true" />
+                  Undo
+                </button>
+              </Show>
+              <Show when={n().kind === "deleted" || n().kind === "restored"}>
+                <button
+                  type="button"
+                  class={styles.alert_dismiss}
+                  aria-label="Dismiss message"
+                  onClick={() => setNotice(null)}
+                >
+                  <IconX class={icon({ size: "sm" })} aria-hidden="true" />
+                </button>
+              </Show>
             </>
           )}
         </Show>
@@ -421,6 +570,16 @@ export default function DataTable<Row>(props: Props<Row>) {
       </div>
       <Show when={hasActions()}>
         <RowMenu menu={menu} label={menuLabel()} items={menuItems()} />
+      </Show>
+      <Show when={confirming()}>
+        {(target) => (
+          <ConfirmDelete
+            label={target().label}
+            undoable={props.onRestore !== undefined}
+            onConfirm={() => confirmDelete(target().key)}
+            onCancel={() => cancelDelete(target().key)}
+          />
+        )}
       </Show>
       <Show when={editTarget()}>
         {(target) => (
