@@ -3,6 +3,8 @@ import { sva } from "@/styled-system/css";
 /**
  * DataTable. The pencil/padlock (`icon`) is hidden until its cell's trigger
  * is hovered or has keyboard focus: the trigger carries the `group` class.
+ * It sits on the cell's leading edge whatever the alignment, so icons line
+ * up down a column and never sit between an end-aligned value and its header.
  */
 export const dataTable = sva({
   slots: [
@@ -91,13 +93,20 @@ export const dataTable = sva({
       cursor: "pointer",
       _hover: { bg: "white/5" },
       _focusVisible: { outline: "2px solid", outlineColor: "blue.400", outlineOffset: "-2px" },
-      // Icon on the inner side, so the value lines up with the header's end
-      "&[data-align=end]": { flexDirection: "row-reverse", textAlign: "end" },
       "&[data-state=locked]": { cursor: "default", color: "gray.400" },
       "&[data-error]": { boxShadow: "inset 0 0 0 2px token(colors.red.400)" },
     },
-    value: { minWidth: "0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+    // First in the DOM (tests and slices read the first span), drawn after the icon
+    value: {
+      flex: "1",
+      minWidth: "0",
+      overflow: "hidden",
+      textOverflow: "ellipsis",
+      whiteSpace: "nowrap",
+      "[data-align=end] > &": { textAlign: "end" },
+    },
     icon: {
+      order: "-1",
       flexShrink: "0",
       color: "gray.400",
       opacity: 0,
@@ -107,6 +116,7 @@ export const dataTable = sva({
       _motionReduce: { transition: "none" },
     },
     spinner: {
+      order: "-1",
       flexShrink: "0",
       boxSize: "3.5",
       rounded: "full",

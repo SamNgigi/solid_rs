@@ -169,6 +169,23 @@ describe("icons", () => {
     await expect.poll(() => iconOpacity(0, "qty")).toBe("1");
   });
 
+  test("sit on the cell's leading edge, whatever its alignment", () => {
+    mount();
+    for (const col of ["name", "qty"] as const) {
+      const cell = trigger(0, col).getBoundingClientRect();
+      const icon = trigger(0, col).querySelector("svg")!.getBoundingClientRect();
+      const value = trigger(0, col).querySelector("span")!.getBoundingClientRect();
+      expect(icon.left - cell.left, col).toBeLessThan(16); // just the cell's padding
+      expect(icon.right, col).toBeLessThanOrEqual(value.left);
+    }
+    // An end-aligned value still ends at the cell's end
+    const qty = trigger(0, "qty").getBoundingClientRect();
+    const valueEl = trigger(0, "qty").querySelector("span")!;
+    const range = document.createRange();
+    range.selectNodeContents(valueEl);
+    expect(qty.right - range.getBoundingClientRect().right).toBeLessThan(16);
+  });
+
   test("a pencil on editable cells, a padlock on locked ones", () => {
     mount();
     expect(trigger(0, "name").dataset.state).toBe("editable");
