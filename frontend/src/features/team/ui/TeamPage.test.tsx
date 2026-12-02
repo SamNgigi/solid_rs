@@ -1,6 +1,6 @@
 import "@/App.css";
 import { render } from "@solidjs/web";
-import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { createMembers, MembersContext, membersServer, type Members } from "@/entities/member";
 import { createSession, SessionContext } from "@/entities/session";
@@ -11,6 +11,11 @@ const ROW = { amina: 0, grace: 1, linus: 2 } as const;
 const COL = { name: 0, email: 1, role: 2, status: 3, joined: 4 } as const;
 type Row = keyof typeof ROW;
 type Col = keyof typeof COL;
+
+// Wide enough that the table never scrolls sideways (a scroll closes its menu)
+beforeAll(async () => {
+  await page.viewport(1280, 800);
+});
 
 let cleanup: (() => Promise<void>) | undefined;
 beforeEach(() => {
@@ -41,6 +46,8 @@ async function mount() {
     );
   }, host);
   cleanup = async () => {
+    // A modal dialog left open makes the rest of the page inert
+    for (const d of document.querySelectorAll("dialog")) d.close();
     // Park the pointer where the next test won't render a cell
     await page.elementLocator(host.querySelector("input")!).hover();
     dispose();
@@ -163,5 +170,105 @@ describe("saving", () => {
       );
     expect(text("linus", "name")).toBe("Linus Okafor");
     expect(serverRow("m3").name).toBe("Linus Okafor");
+  });
+});
+
+describe("row menu", () => {
+  const menuFor = (name: string) => page.getByRole("button", { name: `Actions for ${name}` });
+  const item = (name: string) => page.getByRole("menuitem", { name });
+  const names = () =>
+    [...document.querySelector("tbody")!.rows].map((r) => r.cells[COL.name].textContent);
+  async function openEdit(name: string) {
+    await menuFor(name).click();
+    await item("Edit").click();
+    const dialog = page.getByRole("dialog", { name: `Edit ${name}` });
+    await expect.element(dialog).toBeVisible();
+    return dialog;
+  }
+
+  test("Edit saves several fields at once; SSO fields are read-only", async () => {
+    await mount();
+    const d = await openEdit("Linus Okafor");
+    const email = d.getByRole("textbox", { name: "Email" });
+    await expect.element(email).toHaveAttribute("readonly");
+    await expect.element(email).toHaveAccessibleDescription("Locked: Managed by SSO");
+    await d.getByRole("textbox", { name: "Name" }).fill("Linus O.");
+    await d.getByRole("combobox", { name: "Status" }).selectOptions("suspended");
+    await d.getByRole("button", { name: "Save" }).click();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(serverRow("m3")).toMatchObject({ name: "Linus O.", status: "suspended" });
+    expect(text("linus", "name")).toBe("Linus O.");
+    expect(text("linus", "status")).toBe("Suspended");
+  });
+
+  test("your own role is read-only in the dialog too", async () => {
+    await mount();
+    const d = await openEdit("Grace Hopper");
+    const role = d.getByRole("textbox", { name: "Role" });
+    await expect.element(role).toHaveValue("Admin");
+    await expect
+      .element(role)
+      .toHaveAccessibleDescription("Locked: You can't change your own role");
+  });
+
+  test("an empty name is marked in the dialog and nothing is sent", async () => {
+    await mount();
+    const d = await openEdit("Linus Okafor");
+    await d.getByRole("textbox", { name: "Name" }).fill(" ");
+    await d.getByRole("button", { name: "Save" }).click();
+    const field = d.getByRole("textbox", { name: "Name" });
+    await expect.element(field).toHaveAccessibleDescription("A name is required.");
+    expect(serverRow("m3").name).toBe("Linus Okafor");
+  });
+
+  test("you can't delete yourself or the owner", async () => {
+    await mount();
+    await menuFor("Grace Hopper").click();
+    await expect.element(item("Delete")).toHaveAccessibleDescription("You can't delete yourself");
+    await userEvent.keyboard("{Escape}");
+    await menuFor("Amina Wanjiru").click();
+    await expect.element(item("Delete")).toHaveAccessibleDescription("The owner can't be deleted");
+    await expect.element(item("Delete")).toHaveAttribute("aria-disabled", "true");
+  });
+
+  test("deleting a member, then undoing it", async () => {
+    const members = await mount();
+    await menuFor("Diego Ramos").click();
+    await item("Delete").click();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    expect(names()).not.toContain("Diego Ramos");
+    await expect
+      .poll(() => document.querySelector("[role=status]")!.textContent)
+      .toMatch(/^Deleted Diego Ramos\./);
+    expect(membersServer.table.some((m) => m.id === "m5")).toBe(false);
+    expect(members.byId("m5")).toBeUndefined();
+
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect
+      .poll(() => document.querySelector("[role=status]")!.textContent)
+      .toBe("Restored Diego Ramos.");
+    expect(names()).toContain("Diego Ramos");
+    expect(members.byId("m5")?.name).toBe("Diego Ramos");
+  });
+
+  test("a delete the server refuses keeps the member and says why", async () => {
+    await mount();
+    // What Projects' server registers for members who own projects
+    const stop = membersServer.refuseDeleteWhen((id) =>
+      id === "m3" ? "They own 1 project. Reassign it first." : undefined,
+    );
+    try {
+      await menuFor("Linus Okafor").click();
+      await item("Delete").click();
+      await page.getByRole("button", { name: "Delete", exact: true }).click();
+      await expect
+        .element(page.getByRole("alert"))
+        .toHaveTextContent(
+          "Couldn't delete Linus Okafor: They own 1 project. Reassign it first. It's back in the table.",
+        );
+      expect(names()).toContain("Linus Okafor");
+    } finally {
+      stop();
+    }
   });
 });

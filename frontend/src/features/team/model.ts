@@ -17,6 +17,8 @@ export const LOCK = {
   sso: "Managed by SSO",
   ownRole: "You can't change your own role",
   ownerRole: "The owner's role can't be changed",
+  deleteSelf: "You can't delete yourself",
+  deleteOwner: "The owner can't be deleted",
 } as const;
 
 export const ROLE_LABELS: Record<MemberRole, string> = {
@@ -47,6 +49,16 @@ export const ASSIGNABLE_ROLES = [
 export function roleEditability(member: Member, me: MemberId): Editability {
   if (member.id === me) return { locked: LOCK.ownRole };
   if (member.role === "owner") return { locked: LOCK.ownerRole };
+  return true;
+}
+
+/**
+ * Whether a member can be deleted from the table: not yourself, and not
+ * the owner. (The server also refuses a member who still owns projects.)
+ */
+export function deleteEditability(member: Member, me: MemberId): Editability {
+  if (member.id === me) return { locked: LOCK.deleteSelf };
+  if (member.role === "owner") return { locked: LOCK.deleteOwner };
   return true;
 }
 

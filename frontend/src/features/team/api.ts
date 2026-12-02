@@ -9,3 +9,13 @@ import type { MemberChanges } from "./model";
 export function saveMember(id: MemberId, changes: MemberChanges): Promise<Member> {
   return membersServer.patch(id, changes);
 }
+
+/** DELETE /members/:id. The server refuses a member who still owns projects. */
+export function deleteMember(id: MemberId): Promise<unknown> {
+  return membersServer.remove(id);
+}
+
+/** Undo a delete: POST /members/:id/restore. */
+export function restoreMember(id: MemberId): Promise<Member> {
+  return membersServer.restore(id);
+}

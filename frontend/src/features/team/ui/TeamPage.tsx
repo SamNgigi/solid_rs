@@ -1,10 +1,15 @@
 import { Loading, useContext } from "solid-js";
 import { MembersContext, type Member } from "@/entities/member";
 import { SessionContext } from "@/entities/session";
-import { DataTable, type SaveHandler } from "@/shared/ui/data-table";
+import {
+  checkFields,
+  DataTable,
+  type RowSaveHandler,
+  type SaveHandler,
+} from "@/shared/ui/data-table";
 import { page } from "@/shared/ui/recipes/page.recipe";
-import { saveMember } from "../api";
-import { memberChange } from "../model";
+import { deleteMember, restoreMember, saveMember } from "../api";
+import { deleteEditability, memberChange } from "../model";
 import { teamColumns } from "./columns";
 import SignedInAs from "./SignedInAs";
 
@@ -24,13 +29,33 @@ export default function TeamPage() {
     members.refresh();
   };
 
+  // The Edit dialog: every changed field checked the same way, one PATCH
+  const onSaveRow: RowSaveHandler<Member> = async (member, changes) => {
+    const me = session.memberId();
+    await saveMember(
+      member.id,
+      checkFields(changes, (field, value) => memberChange(member, field, value, me)),
+    );
+    members.refresh();
+  };
+
+  const onDelete = async (member: Member) => {
+    await deleteMember(member.id);
+    members.refresh();
+  };
+
+  const onRestore = async (member: Member) => {
+    await restoreMember(member.id);
+    members.refresh();
+  };
+
   return (
     <section class={styles.root}>
       <header class={styles.header}>
         <h1 class={styles.title}>Team</h1>
         <p class={styles.intro}>
-          Names, roles and statuses can be changed here. Emails and join dates come from single
-          sign-on.
+          Names, roles and statuses can be changed here, and members removed from a row's menu.
+          Emails and join dates come from single sign-on.
         </p>
       </header>
       <Loading fallback={<p>Loading members…</p>}>
@@ -42,6 +67,10 @@ export default function TeamPage() {
           rowKey={(m) => m.id}
           rowLabel={(m) => m.name}
           onSave={onSave}
+          onSaveRow={onSaveRow}
+          onDelete={onDelete}
+          onRestore={onRestore}
+          canDelete={(m) => deleteEditability(m, session.memberId())}
         />
       </Loading>
     </section>

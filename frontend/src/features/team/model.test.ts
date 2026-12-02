@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 import type { Member } from "@/entities/member";
-import { LOCK, memberChange, roleEditability } from "./model";
+import { deleteEditability, LOCK, memberChange, roleEditability } from "./model";
 
 const member = (overrides: Partial<Member> = {}): Member => ({
   id: "m3",
@@ -76,5 +76,20 @@ describe("memberChange", () => {
     expect(() => memberChange(member(), field, "x", ME)).toThrow(
       `The ${field} can't be changed here.`,
     );
+  });
+});
+
+describe("deleteEditability", () => {
+  test("another member can be deleted", () => {
+    expect(deleteEditability(member(), ME)).toBe(true);
+  });
+
+  test("not yourself, and not the owner", () => {
+    expect(deleteEditability(member({ id: ME }), ME)).toEqual({
+      locked: "You can't delete yourself",
+    });
+    expect(deleteEditability(member({ id: "m1", role: "owner" }), ME)).toEqual({
+      locked: "The owner can't be deleted",
+    });
   });
 });

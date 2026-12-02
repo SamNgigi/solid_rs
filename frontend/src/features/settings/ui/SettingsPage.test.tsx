@@ -1,6 +1,6 @@
 import "@/App.css";
 import { render } from "@solidjs/web";
-import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { settingsServer } from "../api";
 import SettingsPage from "./SettingsPage";
@@ -8,6 +8,11 @@ import SettingsPage from "./SettingsPage";
 // Seed order (see api.ts)
 const ROW = { name: 0, timeout: 2, apiUrl: 4 } as const;
 const COL = { setting: 0, value: 1, source: 2 } as const;
+
+// Wide enough that the table never scrolls sideways (a scroll closes its menu)
+beforeAll(async () => {
+  await page.viewport(1280, 800);
+});
 
 let cleanup: (() => Promise<void>) | undefined;
 beforeEach(() => {
@@ -34,6 +39,8 @@ async function mount() {
     host,
   );
   cleanup = async () => {
+    // A modal dialog left open makes the rest of the page inert
+    for (const d of document.querySelectorAll("dialog")) d.close();
     // Park the pointer where the next test won't render a cell
     await page.elementLocator(host.querySelector("input")!).hover();
     dispose();
