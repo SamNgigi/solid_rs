@@ -1,11 +1,18 @@
 import "@/App.css";
 import { createProjection, createStore, Loading, refresh } from "solid-js";
 import { render } from "@solidjs/web";
-import { afterEach, describe, expect, test } from "vite-plus/test";
+import { afterEach, beforeAll, describe, expect, test } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { createFakeBackend } from "@/shared/lib/fake-backend";
 import DataTable from "./DataTable";
-import { locked, type Column, type Editability, type SaveHandler } from "./types";
+import {
+  checkFields,
+  locked,
+  type Column,
+  type Editability,
+  type RowSaveHandler,
+  type SaveHandler,
+} from "./types";
 
 // ------------------------------------------------------------------ fixture
 
@@ -52,6 +59,12 @@ type Col = keyof typeof COL;
 
 // -------------------------------------------------------------------- mount
 
+// Wide enough that the table never scrolls sideways: focusing or clicking a
+// cell off to the side would scroll it, which hides the tooltip and menu
+beforeAll(async () => {
+  await page.viewport(1280, 800);
+});
+
 let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => {
   await cleanup?.();
@@ -65,6 +78,7 @@ afterEach(async () => {
 function mount() {
   const backend = createFakeBackend({ delay: 150 });
   const saves: [string, string, unknown][] = [];
+  const rowSaves: [string, Record<string, unknown>][] = [];
   const host = document.createElement("div");
   host.style.padding = "48px 16px"; // room for the tooltip above the first row
   document.body.append(host);
@@ -79,6 +93,21 @@ function mount() {
         Object.assign(target, { [column.key]: value });
       });
     };
+    // Checks each field the way a slice does, then saves them in one go
+    const onSaveRow: RowSaveHandler<Item> = async (row, changes) => {
+      rowSaves.push([row.id, changes]);
+      const checked = checkFields(changes, (field, value) => {
+        if (field === "name" && value === "") throw new Error("A name is required.");
+        return { [field]: value };
+      });
+      await backend.request(() => null);
+      setRows((d) => {
+        Object.assign(
+          d.find((r) => r.id === row.id)!,
+          checked,
+        );
+      });
+    };
     return (
       <>
         <input aria-label="before" />
@@ -89,17 +118,20 @@ function mount() {
           rowKey={(r) => r.id}
           rowLabel={(r) => r.name}
           onSave={onSave}
+          onSaveRow={onSaveRow}
         />
       </>
     );
   }, host);
 
   cleanup = async () => {
+    // A modal dialog makes the rest of the page inert
+    for (const d of document.querySelectorAll("dialog")) d.close();
     await page.elementLocator(host.querySelector("input")!).hover();
     dispose();
     host.remove();
   };
-  return { host, backend, saves };
+  return { host, backend, saves, rowSaves };
 }
 
 // ---------------------------------------------------------------- locators
@@ -140,7 +172,7 @@ describe("display", () => {
       .getByRole("columnheader")
       .elements()
       .map((th) => th.textContent);
-    expect(headers).toEqual(["Name", "Qty", "Kind", "Due", "SKU"]);
+    expect(headers).toEqual(["Name", "Qty", "Kind", "Due", "SKU", "Actions"]);
     expect(text(0, "name")).toBe("Widget");
     expect(text(0, "qty")).toBe("3");
     expect(text(0, "kind")).toBe("Tool"); // the option's label, not "tool"
@@ -321,6 +353,151 @@ describe("column widths", () => {
     await expand.click();
     await expect.poll(() => widthOf("Name")).toBeCloseTo(name, -0.5);
     expect(getComputedStyle(trigger(0, "name")).visibility).toBe("visible");
+  });
+});
+
+describe("row menu", () => {
+  const chevron = (name: string) => page.getByRole("button", { name: `Actions for ${name}` });
+  const menu = () => document.querySelector<HTMLElement>("[role=menu]")!;
+  const menuOpen = () => menu().matches(":popover-open");
+  const item = (name: string) => page.getByRole("menuitem", { name });
+
+  test("each row ends with a chevron; it opens the row's menu with focus on the first item", async () => {
+    mount();
+    for (const row of tbody().rows) {
+      expect(row.cells[row.cells.length - 1].querySelector("button")!.ariaLabel).toMatch(
+        /^Actions for /,
+      );
+    }
+    await expect.element(chevron("Widget")).toHaveAttribute("aria-haspopup", "menu");
+    await chevron("Widget").click();
+    await expect.poll(menuOpen).toBe(true);
+    await expect.element(page.getByRole("menu", { name: "Actions for Widget" })).toBeVisible();
+    await expect.element(item("Edit")).toHaveFocus();
+    await expect.element(chevron("Widget")).toHaveAttribute("aria-expanded", "true");
+  });
+
+  test("Escape closes it, returns focus to the chevron, and stays away from the shell", async () => {
+    mount();
+    const seen: string[] = [];
+    const onKey = (e: KeyboardEvent) => seen.push(e.key);
+    document.addEventListener("keydown", onKey);
+    try {
+      await keyboardFocus(chevron("Gadget").element() as HTMLElement);
+      await userEvent.keyboard("{Enter}");
+      await expect.element(item("Edit")).toHaveFocus();
+      await userEvent.keyboard("{Escape}");
+      await expect.poll(menuOpen).toBe(false);
+      await expect.element(chevron("Gadget")).toHaveFocus();
+      await expect.element(chevron("Gadget")).toHaveAttribute("aria-expanded", "false");
+      expect(seen).not.toContain("Escape");
+    } finally {
+      document.removeEventListener("keydown", onKey);
+    }
+  });
+
+  test("hovering the chevron opens it without taking focus; leaving closes it", async () => {
+    mount();
+    await chevron("Widget").hover();
+    await expect.poll(menuOpen).toBe(true);
+    expect(menu().contains(document.activeElement)).toBe(false);
+    await page.elementLocator(menu()).hover(); // the pointer can move onto it
+    await new Promise((r) => setTimeout(r, 300));
+    expect(menuOpen()).toBe(true);
+    await page.getByRole("textbox", { name: "before" }).hover();
+    await expect.poll(menuOpen).toBe(false);
+  });
+
+  test("a click outside closes it", async () => {
+    mount();
+    await chevron("Widget").click();
+    await expect.poll(menuOpen).toBe(true);
+    await page.getByRole("textbox", { name: "before" }).click();
+    await expect.poll(menuOpen).toBe(false);
+  });
+
+  test("Edit is disabled, with the reason, when nothing in the row can be edited", async () => {
+    mount();
+    await chevron("Relic").click(); // archived
+    await expect.element(item("Edit")).toHaveAttribute("aria-disabled", "true");
+    await expect
+      .element(item("Edit"))
+      .toHaveAccessibleDescription("Nothing in this row can be edited");
+    await item("Edit").click({ force: true });
+    expect(document.querySelector("dialog")).toBeNull();
+  });
+});
+
+describe("edit dialog", () => {
+  const dialog = (name: string) => page.getByRole("dialog", { name: `Edit ${name}` });
+  async function openEdit(name: string) {
+    await page.getByRole("button", { name: `Actions for ${name}` }).click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+    await expect.element(dialog(name)).toBeVisible();
+    return dialog(name);
+  }
+
+  test("has every field; locked ones are read-only with their reason", async () => {
+    mount();
+    const d = await openEdit("Widget");
+    await expect.element(d.getByRole("textbox", { name: "Name" })).toHaveValue("Widget");
+    await expect.element(d.getByRole("textbox", { name: "Name" })).toHaveFocus();
+    await expect.element(d.getByRole("spinbutton", { name: "Qty" })).toHaveValue(3);
+    await expect.element(d.getByRole("combobox", { name: "Kind" })).toHaveValue("tool");
+    await expect.element(d.getByLabelText("Due")).toHaveValue("2027-01-10");
+    const sku = d.getByRole("textbox", { name: "SKU" });
+    await expect.element(sku).toHaveValue("W-1");
+    await expect.element(sku).toHaveAttribute("readonly");
+    await expect.element(sku).toHaveAccessibleDescription("Locked: Managed by inventory");
+  });
+
+  test("Save sends only what changed, closes, and the row shows it", async () => {
+    const { rowSaves, saves } = mount();
+    const d = await openEdit("Widget");
+    await d.getByRole("textbox", { name: "Name" }).fill("Sprocket");
+    await d.getByRole("spinbutton", { name: "Qty" }).fill("5");
+    await d.getByRole("button", { name: "Save" }).click();
+    await expect.element(d.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(rowSaves).toEqual([["a", { name: "Sprocket", qty: 5 }]]);
+    expect(saves).toEqual([]); // not cell by cell
+    expect(text(0, "name")).toBe("Sprocket");
+    expect(text(0, "qty")).toBe("5");
+    await expect.element(page.getByRole("button", { name: "Actions for Sprocket" })).toHaveFocus();
+  });
+
+  test("Cancel and Escape close it without saving", async () => {
+    const { rowSaves } = mount();
+    let d = await openEdit("Gadget");
+    await d.getByRole("textbox", { name: "Name" }).fill("Nope");
+    await d.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Actions for Gadget" })).toHaveFocus();
+
+    d = await openEdit("Gadget");
+    await expect.element(d.getByRole("textbox", { name: "Name" })).toHaveValue("Gadget");
+    await userEvent.keyboard("Nope{Escape}");
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(rowSaves).toEqual([]);
+    expect(text(1, "name")).toBe("Gadget");
+  });
+
+  test("a rejected save stays open with the message; a field's error marks that field", async () => {
+    const { backend } = mount();
+    backend.failNext("Server said no.");
+    const d = await openEdit("Widget");
+    await d.getByRole("textbox", { name: "Name" }).fill("Sprocket");
+    await d.getByRole("button", { name: "Save" }).click();
+    await expect.element(d.getByRole("alert")).toHaveTextContent("Couldn't save: Server said no.");
+    expect(text(0, "name")).toBe("Widget");
+
+    await d.getByRole("textbox", { name: "Name" }).fill("");
+    await d.getByRole("button", { name: "Save" }).click();
+    const name = d.getByRole("textbox", { name: "Name" });
+    await expect.element(name).toHaveAttribute("aria-invalid", "true");
+    await expect.element(name).toHaveAccessibleDescription("A name is required.");
+    await expect.element(name).toHaveFocus();
+    await expect.element(d.getByRole("alert")).not.toBeInTheDocument();
   });
 });
 

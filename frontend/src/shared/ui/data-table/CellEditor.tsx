@@ -1,5 +1,5 @@
 import { createSignal, For, onSettled, Show } from "solid-js";
-import { toText } from "./to-text";
+import { fromDraft, toDraft } from "./draft";
 import type { EditorKind, Option } from "./types";
 
 export type CommitReason = "enter" | "blur" | "pick";
@@ -16,27 +16,6 @@ type Props = {
   onCommit: (value: unknown, reason: CommitReason) => void;
   onCancel: () => void;
 };
-
-/** Editors work on strings; this is the string an editor starts from. */
-function toDraft(kind: EditorKind, value: unknown): string {
-  if (kind === "number" && typeof value === "number" && !Number.isFinite(value)) return "";
-  return toText(value);
-}
-
-/** Draft string -> the value handed to onSave. `undefined` means invalid. */
-function fromDraft(kind: EditorKind, draft: string): unknown {
-  switch (kind) {
-    case "number": {
-      if (draft.trim() === "") return null;
-      const n = Number(draft);
-      return Number.isFinite(n) ? n : undefined;
-    }
-    case "date":
-      return draft === "" ? null : draft; // YYYY-MM-DD from <input type=date>
-    default:
-      return draft;
-  }
-}
 
 /**
  * The editor that replaces a cell while it's being edited. It takes focus

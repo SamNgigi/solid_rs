@@ -11,21 +11,33 @@ import {
 } from "solid-js";
 import { css } from "@/styled-system/css";
 import { icon } from "@/shared/ui/recipes/icon.recipe";
+import IconChevronDown from "~icons/lucide/chevron-down";
 import IconLock from "~icons/lucide/lock";
 import IconPencil from "~icons/lucide/pencil";
+import IconSquarePen from "~icons/lucide/square-pen";
 import IconX from "~icons/lucide/x";
 import CellEditor, { type CommitReason } from "./CellEditor";
+import EditDialog, { initialDrafts } from "./EditDialog";
 import HeaderCell from "./HeaderCell";
+import { createRowMenu, RowMenu, type MenuItem } from "./RowMenu";
 import { createCellTooltip } from "./cell-tooltip";
 import { createColumnLayout } from "./column-layout";
 import { dataTable } from "./data-table.recipe";
 import { nextSort, sortRows, type SortState, type SortValue } from "./sort";
 import { toText } from "./to-text";
-import { lockReason, type Column, type SaveHandler } from "./types";
+import {
+  lockReason,
+  type Column,
+  type Editability,
+  type RowSaveHandler,
+  type SaveHandler,
+} from "./types";
 
 const styles = dataTable();
 const srOnly = css({ srOnly: true });
 const cellIcon = `${icon({ size: "sm" })} ${styles.icon}`;
+/** The row actions column's key in the column layout (no column can have it). */
+const ACTIONS = "\u0000actions";
 
 type Props<Row> = {
   rows: readonly Row[];
@@ -34,8 +46,15 @@ type Props<Row> = {
   onSave: SaveHandler<Row>;
   /** Accessible name for the table (a visually hidden caption). */
   label: string;
-  /** Names a row in error messages, e.g. the member's name. */
+  /** Names a row in messages and labels, e.g. the member's name. Default: its key. */
   rowLabel?: (row: Row) => string;
+  /**
+   * Save a row from its Edit dialog (the row menu's "Edit"). Without it,
+   * the menu has no Edit item.
+   */
+  onSaveRow?: RowSaveHandler<Row>;
+  /** Whether Edit is offered for a row. Default: when any of its cells is editable. */
+  canEdit?: (row: Row) => Editability;
 };
 
 type Failure = { cell: string; message: string };
@@ -88,6 +107,53 @@ export default function DataTable<Row>(props: Props<Row>) {
       if (option) return option.label;
     }
     return toText(value);
+  };
+
+  // Row actions: a chevron at the end of each row opens a menu
+  const hasActions = () => props.onSaveRow !== undefined;
+  const menu = createRowMenu();
+  const rowButtons = new Map<string, HTMLButtonElement>();
+  const rowByKey = (key: string) => props.rows.find((r) => props.rowKey(r) === key);
+  const labelOf = (row: Row) => props.rowLabel?.(row) ?? props.rowKey(row);
+  const canEdit = (row: Row): Editability => {
+    if (props.canEdit) return props.canEdit(row);
+    return props.columns.some((c) => c.editable(row) === true)
+      ? true
+      : { locked: "Nothing in this row can be edited" };
+  };
+
+  // The row in the Edit dialog, with the dialog's starting drafts (plain
+  // data, read when Edit was chosen)
+  const [editTarget, setEditTarget] = createSignal<{
+    key: string;
+    initial: Record<string, string>;
+  } | null>(null);
+  const closeEdit = (key: string) => {
+    setEditTarget(null);
+    flush();
+    rowButtons.get(key)?.focus(); // back to the row's chevron
+  };
+
+  const menuItems = (): MenuItem[] => {
+    const key = menu.openKey();
+    const row = key === undefined ? undefined : rowByKey(key);
+    if (key === undefined || row === undefined) return [];
+    const items: MenuItem[] = [];
+    if (props.onSaveRow) {
+      items.push({
+        id: "edit",
+        label: "Edit",
+        Icon: IconSquarePen,
+        state: canEdit(row),
+        run: () => setEditTarget({ key, initial: initialDrafts(row, props.columns) }),
+      });
+    }
+    return items;
+  };
+  const menuLabel = () => {
+    const key = menu.openKey();
+    const row = key === undefined ? undefined : rowByKey(key);
+    return row === undefined ? "Row actions" : `Actions for ${labelOf(row)}`;
   };
 
   const alignOf = (column: Column<Row>) =>
@@ -188,6 +254,9 @@ export default function DataTable<Row>(props: Props<Row>) {
                 />
               )}
             </For>
+            <Show when={hasActions()}>
+              <col style={layout.fixed() ? { width: `${layout.widthOf(ACTIONS)}px` } : undefined} />
+            </Show>
           </colgroup>
           <thead>
             <tr>
@@ -203,6 +272,15 @@ export default function DataTable<Row>(props: Props<Row>) {
                   />
                 )}
               </For>
+              <Show when={hasActions()}>
+                <th
+                  scope="col"
+                  ref={layout.register(ACTIONS)}
+                  class={[styles.head_cell, styles.actions_head]}
+                >
+                  <span class={srOnly}>Actions</span>
+                </th>
+              </Show>
             </tr>
           </thead>
           <tbody>
@@ -310,6 +388,17 @@ export default function DataTable<Row>(props: Props<Row>) {
                       );
                     }}
                   </For>
+                  <Show when={hasActions()}>
+                    <td class={styles.actions_cell}>
+                      <RowButton
+                        menu={menu}
+                        rowKey={props.rowKey(row())}
+                        label={`Actions for ${labelOf(row())}`}
+                        register={(key, el) => rowButtons.set(key, el)}
+                        unregister={(key) => rowButtons.delete(key)}
+                      />
+                    </td>
+                  </Show>
                 </tr>
               )}
             </For>
@@ -330,7 +419,61 @@ export default function DataTable<Row>(props: Props<Row>) {
       >
         {tooltip.text()}
       </div>
+      <Show when={hasActions()}>
+        <RowMenu menu={menu} label={menuLabel()} items={menuItems()} />
+      </Show>
+      <Show when={editTarget()}>
+        {(target) => (
+          <EditDialog
+            row={rowByKey(target().key) as Row}
+            initial={target().initial}
+            columns={props.columns}
+            title={`Edit ${labelOf(rowByKey(target().key) as Row)}`}
+            textOf={(column) => {
+              const row = rowByKey(target().key) as Row;
+              return textOf(column.value(row), row, column);
+            }}
+            onSave={(changes) => props.onSaveRow!(rowByKey(target().key) as Row, changes)}
+            onClose={() => closeEdit(target().key)}
+          />
+        )}
+      </Show>
     </div>
+  );
+}
+
+/** A row's chevron: opens the row menu. */
+function RowButton(props: {
+  menu: ReturnType<typeof createRowMenu>;
+  rowKey: string;
+  label: string;
+  register: (key: string, el: HTMLButtonElement) => void;
+  unregister: (key: string) => void;
+}) {
+  const handlers = () => props.menu.button(props.rowKey);
+  let registered: string | undefined;
+  onCleanup(() => {
+    if (registered !== undefined) props.unregister(registered);
+  });
+  return (
+    <button
+      type="button"
+      ref={(el) => {
+        registered = props.rowKey;
+        props.register(registered, el);
+      }}
+      class={styles.row_button}
+      aria-label={props.label}
+      aria-haspopup="menu"
+      aria-controls={props.menu.id}
+      aria-expanded={props.menu.openKey() === props.rowKey ? "true" : "false"}
+      onClick={(e) => handlers().onClick(e)}
+      onKeyDown={(e) => handlers().onKeyDown(e)}
+      onPointerEnter={(e) => handlers().onPointerEnter(e)}
+      onPointerLeave={() => handlers().onPointerLeave()}
+    >
+      <IconChevronDown class={icon({ size: "sm" })} aria-hidden="true" />
+    </button>
   );
 }
 
