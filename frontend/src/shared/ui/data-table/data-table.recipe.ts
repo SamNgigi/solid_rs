@@ -15,6 +15,9 @@ export const dataTable = sva({
     "scroller",
     "table",
     "head_cell",
+    "head_inner",
+    "head_label",
+    "head_button",
     "cell",
     "trigger",
     "value",
@@ -76,7 +79,7 @@ export const dataTable = sva({
       // cell's 1rem icon and its gap: 0.75rem + 1rem + 0.5rem
       ps: "9",
       pe: "3",
-      py: "2",
+      py: "1.5",
       textAlign: "start",
       fontWeight: "medium",
       color: "gray.300",
@@ -89,6 +92,27 @@ export const dataTable = sva({
       bg: "slate.900",
       boxShadow: "inset 0 -1px 0 rgb(255 255 255 / 0.1)",
       "&[data-align=end]": { textAlign: "end" },
+    },
+    // Label, then the column's buttons; on an end-aligned column the label
+    // comes last, so it ends where the column's values end
+    head_inner: {
+      display: "flex",
+      alignItems: "center",
+      gap: "1",
+      "[data-align=end] > &": { flexDirection: "row-reverse" },
+    },
+    head_label: { minWidth: "0", overflow: "hidden", textOverflow: "ellipsis" },
+    head_button: {
+      flexShrink: "0",
+      display: "grid",
+      placeItems: "center",
+      boxSize: "6",
+      rounded: "sm",
+      color: "gray.500",
+      cursor: "pointer",
+      _hover: { bg: "white/10", color: "gray.100" },
+      _focusVisible: { outline: "2px solid", outlineColor: "blue.400" },
+      "&[data-active]": { color: "blue.300" },
     },
     cell: {
       p: "0", // the trigger or editor fills the cell

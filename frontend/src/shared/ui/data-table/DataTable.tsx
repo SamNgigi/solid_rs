@@ -6,23 +6,30 @@ import {
   createUniqueId,
   flush,
   For,
+  Match,
   onCleanup,
   Show,
+  Switch,
 } from "solid-js";
 import { css } from "@/styled-system/css";
 import { icon } from "@/shared/ui/recipes/icon.recipe";
+import IconArrowDown from "~icons/lucide/arrow-down";
+import IconArrowUp from "~icons/lucide/arrow-up";
+import IconArrowUpDown from "~icons/lucide/arrow-up-down";
 import IconLock from "~icons/lucide/lock";
 import IconPencil from "~icons/lucide/pencil";
 import IconX from "~icons/lucide/x";
 import CellEditor, { type CommitReason } from "./CellEditor";
 import { createCellTooltip } from "./cell-tooltip";
 import { dataTable } from "./data-table.recipe";
+import { nextSort, sortRows, type SortState, type SortValue } from "./sort";
 import { toText } from "./to-text";
 import { lockReason, type Column, type SaveHandler } from "./types";
 
 const styles = dataTable();
 const srOnly = css({ srOnly: true });
 const cellIcon = `${icon({ size: "sm" })} ${styles.icon}`;
+const headIcon = css({ boxSize: "3.5" });
 
 type Props<Row> = {
   rows: readonly Row[];
@@ -89,6 +96,28 @@ export default function DataTable<Row>(props: Props<Row>) {
   const alignOf = (column: Column<Row>) =>
     column.align ?? (column.editor === "number" ? "end" : "start");
 
+  // Sorting is the table's own view: `rows` keeps its order. Saved values
+  // (not guesses) decide the order, so a row doesn't jump while it saves.
+  const [sort, setSort] = createSignal<SortState>(null);
+  const sortValueOf = (row: Row, column: Column<Row>): SortValue => {
+    if (column.sortValue) return column.sortValue(row);
+    const value = column.value(row);
+    if (value == null || value === "") return null;
+    if (typeof value === "number") return value;
+    if (column.editor === "date") return toText(value);
+    return textOf(value, row, column) || null;
+  };
+  const view = createMemo(() => {
+    const current = sort();
+    const column = current && props.columns.find((c) => c.key === current.key);
+    if (!current || !column) return props.rows;
+    return sortRows(props.rows, (row) => sortValueOf(row, column), current.direction);
+  });
+  const ariaSort = (column: Column<Row>) => {
+    const current = sort();
+    return current?.key === column.key ? current.direction : undefined;
+  };
+
   const start = (cell: string) => {
     if (pending.saving[cell]) return; // one save per cell at a time
     tooltip.hide();
@@ -150,16 +179,49 @@ export default function DataTable<Row>(props: Props<Row>) {
           <thead>
             <tr>
               <For each={props.columns}>
-                {(column) => (
-                  <th scope="col" class={styles.head_cell} data-align={alignOf(column)}>
-                    {column.header}
-                  </th>
-                )}
+                {(column) => {
+                  // Named by its label alone: the buttons' labels would
+                  // otherwise be read out with every cell in the column
+                  const labelId = createUniqueId();
+                  return (
+                    <th
+                      scope="col"
+                      class={styles.head_cell}
+                      data-align={alignOf(column)}
+                      aria-sort={ariaSort(column)}
+                      aria-labelledby={labelId}
+                    >
+                      <div class={styles.head_inner}>
+                        <span id={labelId} class={styles.head_label}>
+                          {column.header}
+                        </span>
+                        <button
+                          type="button"
+                          class={styles.head_button}
+                          aria-label={`Sort by ${column.header}`}
+                          data-active={ariaSort(column) ? "" : undefined}
+                          onClick={() => setSort((current) => nextSort(current, column.key))}
+                        >
+                          <Switch
+                            fallback={<IconArrowUpDown class={headIcon} aria-hidden="true" />}
+                          >
+                            <Match when={ariaSort(column) === "ascending"}>
+                              <IconArrowUp class={headIcon} aria-hidden="true" />
+                            </Match>
+                            <Match when={ariaSort(column) === "descending"}>
+                              <IconArrowDown class={headIcon} aria-hidden="true" />
+                            </Match>
+                          </Switch>
+                        </button>
+                      </div>
+                    </th>
+                  );
+                }}
               </For>
             </tr>
           </thead>
           <tbody>
-            <For each={props.rows} keyed={(row) => props.rowKey(row)}>
+            <For each={view()} keyed={(row) => props.rowKey(row)}>
               {(row) => (
                 <tr>
                   <For each={props.columns}>

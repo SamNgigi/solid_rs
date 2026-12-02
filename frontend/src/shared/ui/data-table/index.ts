@@ -9,3 +9,4 @@ export {
   type Option,
   type SaveHandler,
 } from "./types";
+export type { SortValue } from "./sort";

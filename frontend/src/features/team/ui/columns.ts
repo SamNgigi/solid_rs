@@ -44,6 +44,7 @@ export function teamColumns(me: () => MemberId): (Column<Member> & { key: Key })
       header: "Joined",
       value: (m) => m.joined,
       format: formatDate,
+      sortValue: (m) => m.joined, // YYYY-MM-DD sorts by date; "14 Feb 2023" wouldn't
       editable: locked(LOCK.sso),
     },
   ];

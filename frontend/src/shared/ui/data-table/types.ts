@@ -1,3 +1,5 @@
+import type { SortValue } from "./sort";
+
 /** A cell is either editable, or locked with a reason shown beside the padlock. */
 export type Editability = true | { locked: string };
 
@@ -24,6 +26,12 @@ export type Column<Row> = {
   editable: (row: Row) => Editability;
   /** Default "end" for number editors, else "start". */
   align?: "start" | "end";
+  /**
+   * What the column sorts by. Default: a number as itself, a date editor's
+   * `YYYY-MM-DD`, anything else as the text the cell shows; empty is null.
+   * Set it when the text doesn't sort right (a formatted date, say).
+   */
+  sortValue?: (row: Row) => SortValue;
 };
 
 /**

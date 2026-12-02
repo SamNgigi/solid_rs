@@ -176,7 +176,8 @@ describe("display", () => {
 
   test("header labels line up with their column's values", () => {
     mount();
-    const th = (col: Col) => page.getByRole("columnheader").elements()[COL[col]];
+    const th = (col: Col) =>
+      page.getByRole("columnheader").elements()[COL[col]].querySelector("span")!;
     const textRect = (el: Element) => {
       const range = document.createRange();
       range.selectNodeContents(el);
@@ -192,6 +193,58 @@ describe("display", () => {
     mount();
     expect(trigger(0, "qty").dataset.align).toBe("end");
     expect(trigger(0, "name").dataset.align).toBe("start");
+  });
+});
+
+describe("sorting", () => {
+  const names = () =>
+    [...tbody().rows].map((r) => r.cells[COL.name].querySelector("button span")!.textContent);
+  const sortBy = (header: string) =>
+    page.getByRole("button", { name: `Sort by ${header}` }).click();
+  const th = (header: string) => page.getByRole("columnheader", { name: header });
+
+  test("a header's button cycles ascending, descending, unsorted", async () => {
+    mount();
+    expect(names()).toEqual(["Widget", "Gadget", "Relic"]);
+    await expect.element(th("Name")).not.toHaveAttribute("aria-sort");
+
+    await sortBy("Name");
+    expect(names()).toEqual(["Gadget", "Relic", "Widget"]);
+    await expect.element(th("Name")).toHaveAttribute("aria-sort", "ascending");
+
+    await sortBy("Name");
+    expect(names()).toEqual(["Widget", "Relic", "Gadget"]);
+    await expect.element(th("Name")).toHaveAttribute("aria-sort", "descending");
+
+    await sortBy("Name");
+    expect(names()).toEqual(["Widget", "Gadget", "Relic"]);
+    await expect.element(th("Name")).not.toHaveAttribute("aria-sort");
+  });
+
+  test("numbers sort as numbers; sorting another column replaces the first", async () => {
+    mount();
+    await sortBy("Name");
+    await sortBy("Qty");
+    expect(names()).toEqual(["Gadget", "Relic", "Widget"]); // 0, 1, 3
+    await expect.element(th("Name")).not.toHaveAttribute("aria-sort");
+    await expect.element(th("Qty")).toHaveAttribute("aria-sort", "ascending");
+  });
+
+  test("select columns sort by their labels, and empty values go last", async () => {
+    mount();
+    await sortBy("Kind");
+    expect(names()).toEqual(["Gadget", "Widget", "Relic"]); // Part, Tool, Tool
+    await sortBy("Due");
+    await sortBy("Due"); // descending: the one date first, empties still last
+    expect(names()).toEqual(["Widget", "Gadget", "Relic"]);
+  });
+
+  test("a sorted table moves a row once its saved value changes", async () => {
+    mount();
+    await sortBy("Name");
+    await at(0, "name").click(); // Gadget
+    await userEvent.keyboard("Zeppelin{Enter}");
+    await expect.poll(names).toEqual(["Relic", "Widget", "Zeppelin"]);
   });
 });
 
