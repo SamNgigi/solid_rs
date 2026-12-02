@@ -98,3 +98,25 @@ test("the avatar shows initials and is hidden from assistive tech", async () => 
   expect(avatar.textContent).toBe("GH");
   expect(avatar.getAttribute("aria-hidden")).toBe("true");
 });
+
+test("remove takes a member out, and restore puts them back where they were", async () => {
+  await membersServer.remove("m3");
+  expect(membersServer.table.map((m) => m.id)).toEqual(["m1", "m2", "m4", "m5", "m6"]);
+  await expect(membersServer.restore("m3")).resolves.toMatchObject({ name: "Linus Okafor" });
+  expect(membersServer.table.map((m) => m.id)).toEqual(["m1", "m2", "m3", "m4", "m5", "m6"]);
+  await expect(membersServer.restore("m3")).rejects.toThrow("There's nothing to restore.");
+});
+
+test("another server can refuse a delete, with its reason", async () => {
+  const stop = membersServer.refuseDeleteWhen((id) =>
+    id === "m3" ? "They still own something." : undefined,
+  );
+  try {
+    await expect(membersServer.remove("m3")).rejects.toThrow("They still own something.");
+    expect(membersServer.table.some((m) => m.id === "m3")).toBe(true);
+    await membersServer.remove("m5"); // not refused
+  } finally {
+    stop();
+  }
+  await membersServer.remove("m3"); // the check is gone
+});
