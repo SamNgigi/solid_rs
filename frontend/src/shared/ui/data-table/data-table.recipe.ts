@@ -150,7 +150,22 @@ export const dataTable = sva({
       boxShadow: "inset 0 -1px 0 rgb(255 255 255 / 0.1)",
       "&[data-align=end]": { textAlign: "end" },
       // Just the expand button
-      "&[data-collapsed]": { px: "1" },
+      "&[data-collapsed]": {
+        px: "1", // just the expand button
+        // The divider between headers is drawn by the resize handle, which a
+        // collapsed column doesn't have (it can't be resized), so draw the
+        // same line here. The left edge is the neighbour's own divider.
+        _after: {
+          content: '""',
+          position: "absolute",
+          top: "2",
+          bottom: "2",
+          insetInlineEnd: "0",
+          width: "[2px]",
+          rounded: "full",
+          bg: "white/10",
+        },
+      },
     },
     // Label, then the column's buttons; on an end-aligned column the label
     // comes last, so it ends where the column's values end
@@ -196,7 +211,7 @@ export const dataTable = sva({
       _focusVisible: { opacity: 1, outline: "2px solid", outlineColor: "blue.400" },
       _motionReduce: { transition: "none" },
       // Collapsed, it's all the header shows
-      "[data-collapsed] > &": { opacity: 1 },
+      "[data-collapsed] > &": { opacity: 1, bg: "white/10", color: "gray.100" },
     },
     // Along the header's end edge; a wider hit area than the line it draws
     resize_handle: {
@@ -228,6 +243,11 @@ export const dataTable = sva({
       overflow: "hidden", // a narrowed column clips, it doesn't push
       // Out of sight, and out of the tab order and accessibility tree
       "&[data-collapsed] > *": { visibility: "hidden" },
+      "&[data-collapsed]": {
+        // Inset shadows, not borders: the cells' borderColor already sets
+        // the top rule between rows. -1px draws the right edge, 1px the left.
+        boxShadow: "inset -1px 0 0 rgb(255 255 255 / 0.1), inset 1px 0 0 rgb(255 255 255 / 0.1)",
+      },
       borderTopWidth: "1px",
       borderColor: "white/5",
       "tr:first-child > &": { borderTopWidth: "0" },
