@@ -259,7 +259,7 @@ export const dataTable = sva({
       "[data-align=end] > &": { textAlign: "end" },
     },
     icon: {
-      order: "-1",
+      order: "1",
       flexShrink: "0",
       color: "gray.400",
       opacity: 0,
