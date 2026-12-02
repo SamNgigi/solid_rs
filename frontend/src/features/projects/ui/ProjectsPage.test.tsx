@@ -219,3 +219,77 @@ describe("saving", () => {
     expect(serverRow("p1").budget).toBe(48000);
   });
 });
+
+describe("row menu", () => {
+  const menuFor = (name: string) => page.getByRole("button", { name: `Actions for ${name}` });
+  const item = (name: string) => page.getByRole("menuitem", { name });
+  const names = () =>
+    [...document.querySelector("tbody")!.rows].map(
+      (r) => r.cells[COL.name].querySelector("button span")!.textContent,
+    );
+  const status = () => document.querySelector("[role=status]")!.textContent;
+
+  test("Edit saves several fields at once, and remaining follows", async () => {
+    await mount();
+    await menuFor("Website relaunch").click();
+    await item("Edit").click();
+    const d = page.getByRole("dialog", { name: "Edit Website relaunch" });
+    await expect.element(d.getByRole("combobox", { name: "Owner" })).toHaveValue("m2");
+    await expect
+      .element(d.getByRole("textbox", { name: "Remaining" }))
+      .toHaveAccessibleDescription("Locked: Calculated");
+    await d.getByRole("spinbutton", { name: "Budget" }).fill("50000");
+    await d.getByLabelText("Due").fill("2027-06-30");
+    await d.getByRole("combobox", { name: "Owner" }).selectOptions("m3");
+    await d.getByRole("button", { name: "Save" }).click();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(serverRow("p1")).toMatchObject({ budget: 50000, due: "2027-06-30", owner: "m3" });
+    await expect.poll(() => text("website", "remaining")).toBe("$18,750");
+    expect(text("website", "owner")).toBe("Linus Okafor");
+  });
+
+  test("a fractional budget is marked in the dialog", async () => {
+    await mount();
+    await menuFor("Website relaunch").click();
+    await item("Edit").click();
+    const d = page.getByRole("dialog", { name: "Edit Website relaunch" });
+    await d.getByRole("spinbutton", { name: "Budget" }).fill("12.5");
+    await d.getByRole("button", { name: "Save" }).click();
+    await expect
+      .element(d.getByRole("spinbutton", { name: "Budget" }))
+      .toHaveAccessibleDescription("Enter a whole amount of 0 or more.");
+    expect(serverRow("p1").budget).toBe(48000);
+  });
+
+  test("an archived project can't be edited or deleted, and says why", async () => {
+    await mount();
+    await menuFor("Legacy billing sunset").click();
+    for (const name of ["Edit", "Delete"]) {
+      await expect.element(item(name)).toHaveAttribute("aria-disabled", "true");
+      await expect
+        .element(item(name))
+        .toHaveAccessibleDescription("Archived projects are read-only");
+    }
+  });
+
+  test("deleting a project, then undoing it", async () => {
+    await mount();
+    await menuFor("Support portal").click();
+    await item("Delete").click();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    expect(names()).not.toContain("Support portal");
+    await expect.poll(status).toMatch(/^Deleted Support portal\./);
+    expect(projectsServer.table.some((p) => p.id === "p4")).toBe(false);
+
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(status).toBe("Restored Support portal.");
+    expect(names()).toEqual([
+      "Website relaunch",
+      "Mobile app MVP",
+      "Data warehouse migration",
+      "Support portal",
+      "Brand refresh",
+      "Legacy billing sunset",
+    ]);
+  });
+});

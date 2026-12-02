@@ -1,5 +1,12 @@
 import { describe, expect, test } from "vite-plus/test";
-import { cellEditability, PROJECT_COLUMNS, projectChange, remaining, type Project } from "./model";
+import {
+  cellEditability,
+  deleteEditability,
+  PROJECT_COLUMNS,
+  projectChange,
+  remaining,
+  type Project,
+} from "./model";
 
 const project = (overrides: Partial<Project> = {}): Project => ({
   id: "p1",
@@ -110,5 +117,14 @@ describe("projectChange", () => {
     expect(() => projectChange(project(), "id", "p9", isMember)).toThrow(
       "The id can't be changed here.",
     );
+  });
+});
+
+describe("deleteEditability", () => {
+  test("a project can be deleted until it's archived", () => {
+    expect(deleteEditability(project())).toBe(true);
+    expect(deleteEditability(project({ status: "archived" }))).toEqual({
+      locked: "Archived projects are read-only",
+    });
   });
 });

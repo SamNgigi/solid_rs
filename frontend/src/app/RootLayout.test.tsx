@@ -92,6 +92,20 @@ test("a rename in Team shows up as a project owner on /projects", async () => {
     .toBeVisible();
 });
 
+test("Team can't delete a member who owns a project (Projects' server refuses)", async () => {
+  await mount("/team");
+  const team = page.getByRole("table", { name: "Team members" });
+  await team.getByRole("button", { name: "Actions for Linus Okafor" }).click({ timeout: 3000 });
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect
+    .element(page.getByRole("alert"), { timeout: 3000 })
+    .toHaveTextContent(
+      "Couldn't delete Linus Okafor: They own 1 project. Reassign it first. It's back in the table.",
+    );
+  expect(membersServer.table.some((m) => m.id === "m3")).toBe(true);
+});
+
 test("following a side link moves the page, the current link and focus", async () => {
   const { main } = await mount("/dashboard");
   await sideLink("Team").click();

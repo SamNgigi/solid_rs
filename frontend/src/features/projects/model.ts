@@ -77,6 +77,11 @@ export function cellEditability(project: Project, column: ProjectColumnKey): Edi
   return true;
 }
 
+/** Whether a project can be deleted: not once it's archived. */
+export function deleteEditability(project: Project): Editability {
+  return project.status === "archived" ? { locked: LOCK.archived } : true;
+}
+
 /** The fields this table can change. */
 export type ProjectChanges = Partial<Pick<Project, "name" | "owner" | "status" | "budget" | "due">>;
 
