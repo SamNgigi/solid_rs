@@ -1,4 +1,5 @@
 import { MEMBER_STATUSES, type Member, type MemberId, type MemberRole } from "@/entities/member";
+import { formatDate } from "@/shared/lib/format-date";
 import { always, locked, type Column } from "@/shared/ui/data-table";
 import {
   ASSIGNABLE_ROLES,
@@ -11,11 +12,6 @@ import {
 
 const roleOptions = ASSIGNABLE_ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r] }));
 const statusOptions = MEMBER_STATUSES.map((s) => ({ value: s, label: STATUS_LABELS[s] }));
-
-const dateFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" });
-/** `2023-02-14` -> `14 Feb 2023` (read as UTC, so it never shifts a day). */
-const formatDate = (value: unknown) =>
-  typeof value === "string" && value ? dateFormat.format(new Date(`${value}T00:00:00Z`)) : "";
 
 /** Column keys double as the field names onSave sends (see memberChange). */
 type Key = keyof MemberChanges | "email" | "joined";
