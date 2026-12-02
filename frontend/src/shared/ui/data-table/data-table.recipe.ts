@@ -24,7 +24,16 @@ export const dataTable = sva({
     "tooltip",
   ],
   base: {
-    root: { display: "flex", flexDirection: "column", gap: "2", minWidth: "0" },
+    // Fills what's left of a flex-column parent (the page) and scrolls inside
+    // itself, so the header row can stick. Never shorter than a few rows.
+    root: {
+      flex: "1",
+      minHeight: "48",
+      display: "flex",
+      flexDirection: "column",
+      gap: "2",
+      minWidth: "0",
+    },
 
     // Always in the DOM (a live region must exist before its message does)
     alert: {
@@ -54,7 +63,8 @@ export const dataTable = sva({
     },
 
     scroller: {
-      overflowX: "auto",
+      minHeight: "0",
+      overflow: "auto",
       rounded: "lg",
       borderWidth: "1px",
       borderColor: "white/10",
@@ -62,15 +72,22 @@ export const dataTable = sva({
     },
     table: { width: "full", borderCollapse: "collapse", fontSize: "sm" },
     head_cell: {
-      px: "3",
+      // Start-aligned labels line up with the values, which come after the
+      // cell's 1rem icon and its gap: 0.75rem + 1rem + 0.5rem
+      ps: "9",
+      pe: "3",
       py: "2",
       textAlign: "start",
       fontWeight: "medium",
       color: "gray.300",
       whiteSpace: "nowrap",
-      bg: "slate.900/50",
-      borderBottomWidth: "1px",
-      borderColor: "white/10",
+      // Sticks to the top of the scroller. Opaque, so rows don't show
+      // through; the bottom rule is a shadow, as a border would scroll away.
+      position: "sticky",
+      top: "0",
+      zIndex: 1,
+      bg: "slate.900",
+      boxShadow: "inset 0 -1px 0 rgb(255 255 255 / 0.1)",
       "&[data-align=end]": { textAlign: "end" },
     },
     cell: {

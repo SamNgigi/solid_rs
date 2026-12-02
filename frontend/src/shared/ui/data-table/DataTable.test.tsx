@@ -147,6 +147,47 @@ describe("display", () => {
     await expect.element(at(1, "due")).toHaveAccessibleName("Empty");
   });
 
+  test("the header row sticks to the top while the rows scroll", async () => {
+    mount();
+    const scroller = document.querySelector("table")!.parentElement!;
+    scroller.style.maxHeight = "90px"; // room for the header and about a row
+    scroller.scrollTop = 60;
+    await expect.poll(() => scroller.scrollTop).toBe(60);
+    const th = document.querySelector("th")!.getBoundingClientRect();
+    expect(Math.round(th.top)).toBe(Math.round(scroller.getBoundingClientRect().top + 1)); // inside the 1px border
+    const firstRow = tbody().rows[0].getBoundingClientRect();
+    expect(firstRow.top).toBeLessThan(th.top); // scrolled up under the header
+  });
+
+  test("values don't wrap; a long one is clipped with an ellipsis", async () => {
+    mount();
+    const value = trigger(0, "name").querySelector("span")!;
+    value.textContent = "A very long widget name that keeps going and going";
+    trigger(0, "name").style.width = "80px";
+    const style = getComputedStyle(value);
+    expect([style.whiteSpace, style.textOverflow, style.overflow]).toEqual([
+      "nowrap",
+      "ellipsis",
+      "hidden",
+    ]);
+    expect(value.scrollWidth).toBeGreaterThan(value.clientWidth);
+    expect(value.getClientRects()).toHaveLength(1); // one line
+  });
+
+  test("header labels line up with their column's values", () => {
+    mount();
+    const th = (col: Col) => page.getByRole("columnheader").elements()[COL[col]];
+    const textRect = (el: Element) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getBoundingClientRect();
+    };
+    const name = trigger(0, "name").querySelector("span")!;
+    expect(Math.abs(textRect(th("name")).left - textRect(name).left)).toBeLessThan(1.5);
+    const qty = trigger(0, "qty").querySelector("span")!;
+    expect(Math.abs(textRect(th("qty")).right - textRect(qty).right)).toBeLessThan(1.5);
+  });
+
   test("number columns align to the end", () => {
     mount();
     expect(trigger(0, "qty").dataset.align).toBe("end");
