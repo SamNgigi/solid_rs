@@ -18,6 +18,8 @@ export const dataTable = sva({
     "head_inner",
     "head_label",
     "head_button",
+    "collapse_button",
+    "resize_handle",
     "cell",
     "trigger",
     "value",
@@ -92,6 +94,8 @@ export const dataTable = sva({
       bg: "slate.900",
       boxShadow: "inset 0 -1px 0 rgb(255 255 255 / 0.1)",
       "&[data-align=end]": { textAlign: "end" },
+      // Just the expand button
+      "&[data-collapsed]": { px: "1" },
     },
     // Label, then the column's buttons; on an end-aligned column the label
     // comes last, so it ends where the column's values end
@@ -101,12 +105,18 @@ export const dataTable = sva({
       gap: "1",
       "[data-align=end] > &": { flexDirection: "row-reverse" },
     },
-    head_label: { minWidth: "0", overflow: "hidden", textOverflow: "ellipsis" },
+    head_label: {
+      minWidth: "0",
+      overflow: "hidden",
+      textOverflow: "ellipsis",
+      // Still names the header for assistive tech, but takes no room
+      "[data-collapsed] &": { srOnly: true },
+    },
     head_button: {
       flexShrink: "0",
       display: "grid",
       placeItems: "center",
-      boxSize: "6",
+      boxSize: "5",
       rounded: "sm",
       color: "gray.500",
       cursor: "pointer",
@@ -114,8 +124,55 @@ export const dataTable = sva({
       _focusVisible: { outline: "2px solid", outlineColor: "blue.400" },
       "&[data-active]": { color: "blue.300" },
     },
+    collapse_button: {
+      position: "absolute",
+      insetInlineStart: "1.5",
+      top: "[calc(50% - 0.75rem)]",
+      display: "grid",
+      placeItems: "center",
+      boxSize: "6",
+      rounded: "sm",
+      color: "gray.500",
+      cursor: "pointer",
+      opacity: 0,
+      transition: "opacity 0.1s ease",
+      _groupHover: { opacity: 1 },
+      _hover: { bg: "white/10", color: "gray.100" },
+      _focusVisible: { opacity: 1, outline: "2px solid", outlineColor: "blue.400" },
+      _motionReduce: { transition: "none" },
+      // Collapsed, it's all the header shows
+      "[data-collapsed] > &": { opacity: 1 },
+    },
+    // Along the header's end edge; a wider hit area than the line it draws
+    resize_handle: {
+      position: "absolute",
+      top: "0",
+      bottom: "0",
+      // Inside its own header: the next one, also sticky, would paint over
+      // any part that stuck out (and the last one would overflow the scroller)
+      insetInlineEnd: "0",
+      width: "2",
+      zIndex: 1,
+      cursor: "col-resize",
+      touchAction: "none",
+      _before: {
+        content: '""',
+        position: "absolute",
+        top: "2",
+        bottom: "2",
+        insetInlineEnd: "0",
+        width: "[2px]",
+        rounded: "full",
+        bg: "white/10",
+      },
+      _hover: { _before: { bg: "blue.400" } },
+      _focusVisible: { outline: "none", _before: { bg: "blue.400" } },
+    },
     cell: {
       p: "0", // the trigger or editor fills the cell
+      overflow: "hidden", // a narrowed column clips, it doesn't push
+      // Out of sight, and out of the tab order and accessibility tree
+      "&[data-collapsed] > *": { visibility: "hidden" },
       borderTopWidth: "1px",
       borderColor: "white/5",
       "tr:first-child > &": { borderTopWidth: "0" },

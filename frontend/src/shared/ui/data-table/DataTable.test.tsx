@@ -248,6 +248,82 @@ describe("sorting", () => {
   });
 });
 
+describe("column widths", () => {
+  const th = (header: string) => page.getByRole("columnheader", { name: header }).element();
+  const widthOf = (header: string) => th(header).getBoundingClientRect().width;
+  const handle = (header: string) => page.getByRole("separator", { name: `Resize ${header}` });
+
+  /** Press on a header's resize handle, move by dx, release. */
+  function drag(header: string, dx: number) {
+    const el = handle(header).element();
+    const { left, top } = el.getBoundingClientRect();
+    const at = (x: number) => ({ bubbles: true, clientX: x, clientY: top + 4, pointerId: 1 });
+    el.dispatchEvent(new PointerEvent("pointerdown", { ...at(left), button: 0 }));
+    document.dispatchEvent(new PointerEvent("pointermove", at(left + dx)));
+    document.dispatchEvent(new PointerEvent("pointerup", at(left + dx)));
+  }
+
+  test("the handle is on top where it's drawn, so a real pointer reaches it", () => {
+    mount();
+    for (const header of ["Name", "Qty", "SKU"]) {
+      const el = handle(header).element();
+      el.scrollIntoView({ block: "nearest", inline: "nearest" });
+      const r = el.getBoundingClientRect();
+      expect(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2), header).toBe(
+        el,
+      );
+      expect(r.right, header).toBeLessThanOrEqual(th(header).getBoundingClientRect().right);
+    }
+  });
+
+  test("dragging a header's edge resizes only that column, down to a minimum", async () => {
+    mount();
+    const name = widthOf("Name");
+    const qty = widthOf("Qty");
+    drag("Name", 60);
+    await expect.poll(() => widthOf("Name")).toBeCloseTo(name + 60, -0.5);
+    expect(widthOf("Qty")).toBeCloseTo(qty, -0.5);
+
+    drag("Name", -1000);
+    await expect.poll(() => widthOf("Name")).toBeCloseTo(56, -0.5);
+    // Too narrow for "Widget": clipped on one line, not wrapped
+    const value = trigger(0, "name").querySelector("span")!;
+    expect(value.scrollWidth).toBeGreaterThan(value.clientWidth);
+    expect(value.getClientRects()).toHaveLength(1);
+  });
+
+  test("the handle is a splitter: arrows resize by 16px, with Shift by 64px", async () => {
+    mount();
+    const name = Math.round(widthOf("Name"));
+    await keyboardFocus(handle("Name").element() as HTMLElement);
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(handle("Name")).toHaveAttribute("aria-valuenow", String(name + 16));
+    await userEvent.keyboard("{Shift>}{ArrowLeft}{/Shift}");
+    await expect.element(handle("Name")).toHaveAttribute("aria-valuenow", String(name - 48));
+    expect(widthOf("Name")).toBeCloseTo(name - 48, -0.5);
+  });
+
+  test("collapsing a column hides its cells; expanding brings its width back", async () => {
+    mount();
+    const name = widthOf("Name");
+    await page.getByRole("button", { name: "Collapse Name" }).click();
+    await expect.poll(() => widthOf("Name")).toBeCloseTo(40, -0.5);
+    // Still named for assistive tech, but its cells are out of reach
+    expect(th("Name")).toBeTruthy();
+    expect(getComputedStyle(trigger(0, "name")).visibility).toBe("hidden");
+    await expect.element(page.getByRole("button", { name: "Widget" })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("separator", { name: "Resize Name" }))
+      .not.toBeInTheDocument();
+    const expand = page.getByRole("button", { name: "Expand Name" });
+    await expect.element(expand).toHaveAttribute("aria-expanded", "false");
+
+    await expand.click();
+    await expect.poll(() => widthOf("Name")).toBeCloseTo(name, -0.5);
+    expect(getComputedStyle(trigger(0, "name")).visibility).toBe("visible");
+  });
+});
+
 describe("icons", () => {
   test("hidden until the cell is hovered", async () => {
     mount();

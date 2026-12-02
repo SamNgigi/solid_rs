@@ -6,21 +6,18 @@ import {
   createUniqueId,
   flush,
   For,
-  Match,
   onCleanup,
   Show,
-  Switch,
 } from "solid-js";
 import { css } from "@/styled-system/css";
 import { icon } from "@/shared/ui/recipes/icon.recipe";
-import IconArrowDown from "~icons/lucide/arrow-down";
-import IconArrowUp from "~icons/lucide/arrow-up";
-import IconArrowUpDown from "~icons/lucide/arrow-up-down";
 import IconLock from "~icons/lucide/lock";
 import IconPencil from "~icons/lucide/pencil";
 import IconX from "~icons/lucide/x";
 import CellEditor, { type CommitReason } from "./CellEditor";
+import HeaderCell from "./HeaderCell";
 import { createCellTooltip } from "./cell-tooltip";
+import { createColumnLayout } from "./column-layout";
 import { dataTable } from "./data-table.recipe";
 import { nextSort, sortRows, type SortState, type SortValue } from "./sort";
 import { toText } from "./to-text";
@@ -29,7 +26,6 @@ import { lockReason, type Column, type SaveHandler } from "./types";
 const styles = dataTable();
 const srOnly = css({ srOnly: true });
 const cellIcon = `${icon({ size: "sm" })} ${styles.icon}`;
-const headIcon = css({ boxSize: "3.5" });
 
 type Props<Row> = {
   rows: readonly Row[];
@@ -78,6 +74,7 @@ export default function DataTable<Row>(props: Props<Row>) {
   });
 
   const tooltip = createCellTooltip();
+  const layout = createColumnLayout();
 
   const valueOf = (cell: string, row: Row, column: Column<Row>) => {
     const guess = pending.values[cell];
@@ -174,49 +171,37 @@ export default function DataTable<Row>(props: Props<Row>) {
       </div>
 
       <div class={styles.scroller}>
-        <table class={styles.table}>
+        <table
+          class={styles.table}
+          style={
+            layout.fixed()
+              ? { "table-layout": "fixed", width: `${layout.tableWidth()}px` }
+              : undefined
+          }
+        >
           <caption class={srOnly}>{props.label}</caption>
+          <colgroup>
+            <For each={props.columns}>
+              {(column) => (
+                <col
+                  style={layout.fixed() ? { width: `${layout.widthOf(column.key)}px` } : undefined}
+                />
+              )}
+            </For>
+          </colgroup>
           <thead>
             <tr>
               <For each={props.columns}>
-                {(column) => {
-                  // Named by its label alone: the buttons' labels would
-                  // otherwise be read out with every cell in the column
-                  const labelId = createUniqueId();
-                  return (
-                    <th
-                      scope="col"
-                      class={styles.head_cell}
-                      data-align={alignOf(column)}
-                      aria-sort={ariaSort(column)}
-                      aria-labelledby={labelId}
-                    >
-                      <div class={styles.head_inner}>
-                        <span id={labelId} class={styles.head_label}>
-                          {column.header}
-                        </span>
-                        <button
-                          type="button"
-                          class={styles.head_button}
-                          aria-label={`Sort by ${column.header}`}
-                          data-active={ariaSort(column) ? "" : undefined}
-                          onClick={() => setSort((current) => nextSort(current, column.key))}
-                        >
-                          <Switch
-                            fallback={<IconArrowUpDown class={headIcon} aria-hidden="true" />}
-                          >
-                            <Match when={ariaSort(column) === "ascending"}>
-                              <IconArrowUp class={headIcon} aria-hidden="true" />
-                            </Match>
-                            <Match when={ariaSort(column) === "descending"}>
-                              <IconArrowDown class={headIcon} aria-hidden="true" />
-                            </Match>
-                          </Switch>
-                        </button>
-                      </div>
-                    </th>
-                  );
-                }}
+                {(column) => (
+                  <HeaderCell
+                    columnKey={column.key}
+                    header={column.header}
+                    align={alignOf(column)}
+                    sort={ariaSort(column)}
+                    onSort={() => setSort((current) => nextSort(current, column.key))}
+                    layout={layout}
+                  />
+                )}
               </For>
             </tr>
           </thead>
@@ -235,7 +220,10 @@ export default function DataTable<Row>(props: Props<Row>) {
                       });
 
                       return (
-                        <td class={styles.cell}>
+                        <td
+                          class={styles.cell}
+                          data-collapsed={layout.isCollapsed(column.key) ? "" : undefined}
+                        >
                           <Show
                             when={editing() === cell()}
                             fallback={
