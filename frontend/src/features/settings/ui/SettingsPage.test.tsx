@@ -136,3 +136,44 @@ describe("saving", () => {
     expect(settingsServer.table[ROW.timeout].value).toBe("30");
   });
 });
+
+describe("row menu", () => {
+  const menuFor = (key: string) => page.getByRole("button", { name: `Actions for ${key}` });
+
+  test("Edit changes the value; the key and source are read-only", async () => {
+    await mount();
+    await menuFor("workspace.name").click();
+    await expect.element(page.getByRole("menuitem", { name: "Delete" })).not.toBeInTheDocument();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+    const d = page.getByRole("dialog", { name: "Edit workspace.name" });
+    await expect
+      .element(d.getByRole("textbox", { name: "Setting" }))
+      .toHaveAccessibleDescription("Locked: Setting name");
+    await d.getByRole("textbox", { name: "Value" }).fill("Acme Ltd");
+    await d.getByRole("button", { name: "Save" }).click();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(settingsServer.table[ROW.name].value).toBe("Acme Ltd");
+    expect(text("name", "value")).toBe("Acme Ltd");
+  });
+
+  test("an invalid count is marked in the dialog", async () => {
+    await mount();
+    await menuFor("session.timeout_minutes").click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+    const d = page.getByRole("dialog", { name: "Edit session.timeout_minutes" });
+    await d.getByRole("textbox", { name: "Value" }).fill("0");
+    await d.getByRole("button", { name: "Save" }).click();
+    await expect
+      .element(d.getByRole("textbox", { name: "Value" }))
+      .toHaveAccessibleDescription("Enter a whole number of 1 or more.");
+    expect(settingsServer.table[ROW.timeout].value).toBe("30");
+  });
+
+  test("an environment setting's Edit is disabled, and says why", async () => {
+    await mount();
+    await menuFor("api.base_url").click();
+    const edit = page.getByRole("menuitem", { name: "Edit" });
+    await expect.element(edit).toHaveAttribute("aria-disabled", "true");
+    await expect.element(edit).toHaveAccessibleDescription("Set by environment");
+  });
+});

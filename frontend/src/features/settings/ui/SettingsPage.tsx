@@ -1,8 +1,13 @@
 import { createProjection, Loading, refresh } from "solid-js";
-import { DataTable, type SaveHandler } from "@/shared/ui/data-table";
+import {
+  checkFields,
+  DataTable,
+  type RowSaveHandler,
+  type SaveHandler,
+} from "@/shared/ui/data-table";
 import { page } from "@/shared/ui/recipes/page.recipe";
 import { fetchSettings, saveSetting } from "../api";
-import { checkValue, type Setting } from "../model";
+import { checkValue, valueEditability, type Setting } from "../model";
 import { settingsColumns } from "./columns";
 
 const styles = page();
@@ -16,6 +21,16 @@ export default function SettingsPage() {
   // The value column uses the text editor, so the value is a string.
   const onSave: SaveHandler<Setting> = async (setting, _column, value) => {
     await saveSetting(setting.key, checkValue(setting, typeof value === "string" ? value : ""));
+    void refresh(settings);
+  };
+
+  // The Edit dialog: only the value can change. No Delete: settings are a
+  // fixed list, and an environment one isn't the app's to remove.
+  const onSaveRow: RowSaveHandler<Setting> = async (setting, changes) => {
+    const { value } = checkFields(changes, (_field, raw) => ({
+      value: checkValue(setting, typeof raw === "string" ? raw : ""),
+    }));
+    await saveSetting(setting.key, value);
     void refresh(settings);
   };
 
@@ -35,6 +50,8 @@ export default function SettingsPage() {
           rowKey={(s) => s.key}
           rowLabel={(s) => s.key}
           onSave={onSave}
+          onSaveRow={onSaveRow}
+          canEdit={valueEditability}
         />
       </Loading>
     </section>
