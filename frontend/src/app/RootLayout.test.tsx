@@ -51,6 +51,22 @@ test.each(["Team", "Projects", "Settings"])("/%s renders its page", async (name)
   await expect.element(sideLink(name)).toHaveAttribute("aria-current", "page");
 });
 
+test.each([
+  ["/team", "Team members"],
+  ["/settings", "Settings"],
+])("%s renders its slice's table", async (url, table) => {
+  await mount(url);
+  // The fake backends take 400ms by default
+  await expect.element(page.getByRole("table", { name: table }), { timeout: 3000 }).toBeVisible();
+});
+
+test("Team reads the signed-in member from the layout", async () => {
+  await mount("/team");
+  await expect
+    .element(page.getByText(/Signed in as\s*Grace Hopper/), { timeout: 3000 })
+    .toBeVisible();
+});
+
 test("following a side link moves the page, the current link and focus", async () => {
   const { main } = await mount("/dashboard");
   await sideLink("Team").click();
